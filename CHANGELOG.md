@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 1.4.2 (17 december 2026)
+
+- **Melding van een nieuwe versie**: mislukte het opzoeken van de nieuwste versie (bv. de pc was net opgestart en
+  had nog geen internet), dan probeerde het dashboard pas een dag later opnieuw en verscheen de melding niet. Nu
+  probeert het na een uur opnieuw.
+
 ## 1.4.1 (21 november 2026)
 
 - **Back-up naar een NAS**: bij Instellingen > Algemeen staat nu stap voor stap hoe je een NAS (SMB: Synology, QNAP,

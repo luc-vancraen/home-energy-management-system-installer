@@ -742,6 +742,8 @@ def _versie_tuple(v):
     return tuple(int(x) for x in v.split(".")) if re.fullmatch(r"\d+(\.\d+){1,3}", v or "") else None
 
 
+UPDATE_INTERVAL_S = 86400       # na een geslaagde controle: één keer per dag
+UPDATE_HERPOGING_S = 3600       # na een mislukte controle: na een uur opnieuw
 _UPDATE = {"tijd": 0.0, "nieuwste": None, "bezig": False}
 _UPDATE_SLOT = threading.Lock()
 
@@ -755,19 +757,21 @@ def _haal_nieuwste():
         nieuwste = m.group(1) if m else None
     except Exception:
         nieuwste = None                          # geen internet of GitHub onbereikbaar: gewoon niets tonen
+    nu = __import__("time").time()
     with _UPDATE_SLOT:
-        _UPDATE.update(tijd=__import__("time").time(), bezig=False,
+        # Gelukt: pas over een dag opnieuw. Mislukt (bv. pc net opgestart, nog geen internet): binnen het uur opnieuw.
+        _UPDATE.update(tijd=nu if nieuwste else nu - UPDATE_INTERVAL_S + UPDATE_HERPOGING_S, bezig=False,
                        nieuwste=nieuwste or _UPDATE["nieuwste"])
 
 
 def nieuwe_versie(cfg):
     """Geeft de nieuwere versie op GitHub terug (bv. "1.4.0"), of None. Blokkeert nooit: het opzoeken gebeurt
-    hoogstens één keer per dag op de achtergrond; uit te zetten met [update] controleren = nee."""
+    hoogstens één keer per dag op de achtergrond (na een mislukte poging na een uur opnieuw); uit te zetten met [update] controleren = nee."""
     if not cfg_bool(cfg, "update", "controleren", True):
         return None
     import time as _t
     with _UPDATE_SLOT:
-        if not _UPDATE["bezig"] and _t.time() - _UPDATE["tijd"] > 86400:
+        if not _UPDATE["bezig"] and _t.time() - _UPDATE["tijd"] > UPDATE_INTERVAL_S:
             _UPDATE["bezig"] = True
             threading.Thread(target=_haal_nieuwste, daemon=True).start()
         nieuwste = _UPDATE["nieuwste"]
