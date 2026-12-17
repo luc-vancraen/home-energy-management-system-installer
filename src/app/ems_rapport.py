@@ -83,7 +83,7 @@ def maak_rapport(cfgpad, datum, backup_melding=None):
         h.append(f"<h2>Marktprijzen</h2><p>{prijzen[0]} prijspunten; gemiddeld {ec.komma(prijzen[1]*100,2)} c€/kWh "
                  f"(min {ec.komma(prijzen[2]*100,2)}, max {ec.komma(prijzen[3]*100,2)}), kale marktprijs zonder netkosten en heffingen.</p>")
     h.append("<h2>Grafiek</h2>")
-    h.append(ec.svg_grafiek(punten, f"Vermogen op {datum_nl}", tz=tz) if punten else "<p>Geen metingen.</p>")
+    h.append(ec.svg_grafiek(punten, f"Vermogen op {datum_nl}", tz=tz, van=start, tot=einde) if punten else "<p>Geen metingen.</p>")
     if backup_melding:
         fout = "LET OP" in backup_melding or backup_melding.startswith("back-up mislukt")
         h.append(f"<p class='{'fout' if fout else 'ok'}'>Back-up van de metingen: {__import__('html').escape(backup_melding)}.</p>")

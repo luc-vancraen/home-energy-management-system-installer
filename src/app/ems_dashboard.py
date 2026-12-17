@@ -259,7 +259,7 @@ def dag_pagina(datum):
         (ec.iso(start), ec.iso(einde))).fetchall()
     stap = max(1, len(rows) // 800)
     punten = [(ec.parse_iso(ts), v) for ts, v in rows[::stap] if v is not None]
-    grafiek = ec.svg_grafiek(punten, f"Vermogen op {datum.strftime('%d/%m/%Y')}", tz=TZ) if punten else "<p>Nog geen metingen voor deze dag.</p>"
+    grafiek = ec.svg_grafiek(punten, f"Vermogen op {datum.strftime('%d/%m/%Y')}", tz=TZ, van=start, tot=einde) if punten else "<p>Nog geen metingen voor deze dag.</p>"
     kw = conn.execute(
         "SELECT einde_utc, gemiddeld_w, import_kwh, export_kwh, compleet FROM kwartieren"
         " WHERE einde_utc>? AND einde_utc<=? ORDER BY einde_utc DESC",
@@ -356,7 +356,7 @@ tick();setInterval(tick,5000);setTimeout(()=>location.reload(),300000);
                      f"<td>{ec.komma(lo*100,2)}</td><td>{ec.komma(hi*100,2)}</td></tr>")
         h.append("</table>")
     h.append("<p class='voet'>HEMS-meetsysteem — alleen meten, geen sturing. Tijden in lokale tijd; "
-             "opslag in UTC. Kleuren zijn kleurenblindveilig; de stippellijn is 0 W.</p>"
+             "opslag in UTC. Kleuren zijn kleurenblindveilig: geel = afname, blauw = teruglevering; de stippellijn is 0 W.</p>"
              f"<p class='voet'>HEMS-meetsysteem versie {html.escape(ec.versie())} · Copyright (c) 2026 luc-vancraen</p>"
              "</body></html>")
     return "".join(h)

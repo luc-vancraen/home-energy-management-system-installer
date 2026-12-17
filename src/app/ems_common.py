@@ -760,28 +760,30 @@ def kw_w(x):
     return komma(x, 0) + " W"
 
 
-def svg_grafiek(punten, titel, tz=None, breedte=920, hoogte=280):
+def schaal(mn, mx, n=4):
+    """Nette verdeling van een as: (onder, boven, stap) met boven-onder ~ n stappen van 1, 2, 2,5 of 5 x 10^k."""
+    import math
+    ruw = max(mx - mn, 1e-9) / n
+    mag = 10 ** math.floor(math.log10(ruw))
+    stap = next(f * mag for f in (1, 2, 2.5, 5, 10) if f * mag >= ruw - 1e-12)
+    return math.floor(mn / stap + 1e-9) * stap, math.ceil(mx / stap - 1e-9) * stap, stap
+
+
+def svg_grafiek(punten, titel, tz=None, breedte=920, hoogte=280, van=None, tot=None):
     """Eenvoudige lijngrafiek van vermogen (W) over een dag.
 
     punten: lijst van (datetime UTC, vermogen_w). Oranje boven nul = afname,
     blauw onder nul = teruglevering; kleuren zijn kleurenblindveilig en de
     nul-as is gestippeld zodat kleur nooit de enige informatie is.
+    van/tot (UTC): de x-as loopt over die periode (bv. de hele dag), anders van het eerste tot het laatste punt.
     """
     if not punten:
         return ""
     waarden = [v for _, v in punten if v is not None]
     if not waarden:
         return ""
-    top = max(max(waarden), 100)
-    bodem = min(min(waarden), -100)
-    # nette schaal
-    def netjes(v):
-        for stap in (100, 250, 500, 1000, 2000, 2500, 5000, 10000):
-            if v <= stap:
-                return stap
-        return v
-    top, bodem = netjes(top), -netjes(-bodem)
-    t0, t1 = punten[0][0], punten[-1][0]
+    bodem, top, ystap = schaal(min(min(waarden), 0), max(max(waarden), 100), 4)
+    t0, t1 = van or punten[0][0], tot or punten[-1][0]
     span = max((t1 - t0).total_seconds(), 1)
     marge_l, marge_r, marge_b, marge_t = 55, 12, 26, 24
     pw = breedte - marge_l - marge_r
@@ -806,27 +808,29 @@ def svg_grafiek(punten, titel, tz=None, breedte=920, hoogte=280):
 
     y0 = xy((t0, 0))[1]
     delen = []
-    # rasterlijnen + y-labels
-    for i in range(5):
-        v = bodem + (top - bodem) * i / 4
+    # rasterlijnen + y-labels (kW, nette stappen)
+    n_stap = round((top - bodem) / ystap)
+    for i in range(n_stap + 1):
+        v = bodem + ystap * i
         y = xy((t0, v))[1]
         delen.append(f'<line x1="{marge_l}" y1="{y}" x2="{breedte-marge_r}" y2="{y}" stroke="{KLEUR_RASTER}" stroke-width="0.6"/>')
-        delen.append(f'<text x="{marge_l-6}" y="{y+4}" text-anchor="end" font-size="10" fill="{KLEUR_TEKST}">{komma(v/1000,1)}</text>')
-    # x-labels: lokale uren
-    eerste_uur = t0.replace(minute=0, second=0, microsecond=0)
-    uur = eerste_uur
+        delen.append(f'<text x="{marge_l-6}" y="{y+4}" text-anchor="end" font-size="10" fill="{KLEUR_TEKST}">'
+                     f'{komma(v/1000, 2 if ystap < 100 else 1 if ystap < 1000 else 0)}</text>')
+    # x-labels: lokale uren, elke 3 uur (op het hele uur, ook als de grafiek niet op een heel uur begint)
+    uur = t0.replace(minute=0, second=0, microsecond=0)
     while uur <= t1:
-        if uur >= t0:
+        if uur >= t0 and (uur.astimezone(tz) if tz else uur).hour % 3 == 0:
             x = xy((uur, 0))[0]
             lokaal_uur = uur.astimezone(tz).strftime("%H:%M") if tz else uur.strftime("%H:%M")
-            delen.append(f'<text x="{x}" y="{hoogte-8}" text-anchor="middle" font-size="10" fill="{KLEUR_TEKST}">{lokaal_uur}</text>')
-        uur += timedelta(hours=3)
+            anker = "end" if x > breedte - marge_r - 15 else "middle"     # laatste label niet buiten de rand
+            delen.append(f'<text x="{x}" y="{hoogte-8}" text-anchor="{anker}" font-size="10" fill="{KLEUR_TEKST}">{lokaal_uur}</text>')
+        uur += timedelta(hours=1)
     # nul-as (gestippeld)
     delen.append(f'<line x1="{marge_l}" y1="{y0}" x2="{breedte-marge_r}" y2="{y0}" stroke="{KLEUR_TEKST}" stroke-width="1" stroke-dasharray="4 3"/>')
     delen.append(poly(KLEUR_IMPORT, lambda v: v >= 0))
     delen.append(poly(KLEUR_EXPORT, lambda v: v < 0))
     delen.append(f'<text x="{marge_l}" y="14" font-size="12" font-weight="bold" fill="{KLEUR_TEKST}">{titel}</text>')
-    delen.append(f'<text x="{breedte-marge_r}" y="14" text-anchor="end" font-size="11" fill="{KLEUR_TEKST}">kW  —  boven de stippellijn: afname, eronder: teruglevering</text>')
+    delen.append(f'<text x="{breedte-marge_r}" y="14" text-anchor="end" font-size="11" fill="{KLEUR_TEKST}">kW  —  geel = afname (opname uit het net, boven 0), blauw = teruglevering (teruggave aan het net, onder 0)</text>')
     return (f'<svg width="{breedte}" height="{hoogte}" viewBox="0 0 {breedte} {hoogte}" '
             f'xmlns="http://www.w3.org/2000/svg" role="img">{"".join(delen)}</svg>')
 

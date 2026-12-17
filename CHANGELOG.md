@@ -1,5 +1,16 @@
 # Wijzigingen
 
+## 1.4.5 (17 december 2026)
+
+- **Temperaturen in °C** in de weerberichten op de tablet (was enkel °).
+- **Fasen in vermogen**: de balken bij L1/L2/L3 tonen het vermogen tegenover het maximum per fase
+  (hoofdzekering × 230 V, bv. 25 A × 230 V = 5,75 kW) in plaats van de stroom.
+- **Verticale as met getallen en raster** bij de marktprijs (c€/kWh) en bij "Vermogen vandaag" (kW) op de tablet.
+- **Vermogensgrafiek op de startpagina en in het dagrapport**: de x-as loopt altijd over de hele dag (00:00–24:00,
+  ook als er pas later gemeten werd), de y-as gebruikt nette stappen (0 / 0,2 / 0,4 … kW).
+- **Duidelijkere uitleg** bij de vermogensgrafieken: geel = afname (opname uit het net), blauw = teruglevering
+  (teruggave aan het net).
+
 ## 1.4.4 (17 december 2026)
 
 - **Gasgrafiek op de tablet**: nieuwe kaart "Gas" in de tabletweergave met het gasverbruik per uur van vandaag (met

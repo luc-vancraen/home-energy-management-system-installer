@@ -602,6 +602,11 @@ a{color:var(--terug)}
 .prijskop{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:8px}
 .grafiek{width:100%;height:150px;display:block}
 .groei .grafiek{flex:1;height:auto;min-height:130px}
+.metas{display:grid;grid-template-columns:auto 1fr;grid-template-rows:1fr auto;column-gap:6px}
+.metas.groei{flex:1;display:grid}
+.groei .metas .grafiek{height:100%;min-height:130px}
+.yas{position:relative;min-width:30px;font-size:.72em;color:var(--zacht);font-variant-numeric:tabular-nums}
+.yas span{position:absolute;right:0;transform:translateY(-50%);white-space:nowrap}
 .as{position:relative;height:16px;font-size:.75em;color:var(--zacht);margin-top:3px}
 .as span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
 .as span.l{transform:none}.as span.r{transform:translateX(-100%)}
@@ -732,10 +737,11 @@ body.verberg{cursor:none}
  </section>
 
  <section class="kaart breed half groei" id="k-dag">
-  <h2>Vermogen vandaag <span class="extra klein"><span class="afname">&#9632;</span> afname &nbsp; <span class="terug">&#9632;</span> teruglevering</span></h2>
+  <h2>Vermogen vandaag <span class="extra klein"><span class="afname">&#9632;</span> geel = afname (boven 0) &nbsp; <span class="terug">&#9632;</span> blauw = teruglevering (onder 0)</span></h2>
   <div class="leeg" id="dag-leeg" style="display:none">Nog geen metingen vandaag</div>
+  <div class="metas groei"><div class="yas" id="dag-yas"></div>
   <svg class="grafiek" id="dag" viewBox="0 0 1000 150" preserveAspectRatio="none" aria-label="Vermogen per 5 minuten vandaag"></svg>
-  <div class="as" id="dag-as"></div>
+  <div></div><div class="as" id="dag-as"></div></div>
  </section>
 </main>
 <div class="voet" id="voet">HEMS-meetsysteem &middot; alleen meten, geen sturing</div>
@@ -859,13 +865,13 @@ function fasen(j){
   for(let i=0;i<n;i++){
     const w=j.fasen_w?j.fasen_w[i]:null, a=j.fasen_a?j.fasen_a[i]:null;
     if(w==null&&a==null)continue;
-    const exp=(w||0)<0, amp=a!=null?Math.abs(a):Math.abs(w||0)/230;
-    const pct=Math.min(100,amp/max*100);
+    const watt=w!=null?w:(a!=null?a*230:0), exp=watt<0, pmax=max*230;   // vermogen t.o.v. hoofdzekering x 230 V
+    const pct=Math.min(100,Math.abs(watt)/pmax*100);
     const kleur=pct>=90?"var(--slecht)":exp?"var(--terug)":"var(--afname)";
     h.push('<div class="fase"><span class="klein">L'+(i+1)+'</span><div class="balk"><div style="left:0;width:'+pct.toFixed(1)+
-      '%;background:'+kleur+'"></div></div><span class="w">'+(w==null?komma(amp,1)+" A":kw(w))+"</span></div>");
+      '%;background:'+kleur+'"></div></div><span class="w">'+kw(watt)+"</span></div>");
   }
-  $("fasen").innerHTML=h.length?h.join("")+'<div class="klein" style="text-align:right">balk = stroom t.o.v. hoofdzekering '+komma(max,0)+' A</div>':"";
+  $("fasen").innerHTML=h.length?h.join("")+'<div class="klein" style="text-align:right">balk = vermogen t.o.v. het maximum per fase: '+kw(max*230)+' ('+komma(max,0)+' A &times; 230 V)</div>':"";
 }
 
 /* ---------- toestelkaarten ---------- */
@@ -922,11 +928,10 @@ function prijzen(){
   kop+='<div class="klein" style="margin-left:auto">'+(morgen?"vandaag + morgen":"morgen volgt rond 13 u")+"</div></div>";
   const van=D.dag_start_ms, tot=morgen?D.morgen_einde_ms:D.dag_einde_ms;
   const W=1000,H=150,onder=146,boven=6;
-  const mn=Math.min(0,vals[0]), mx=Math.max(vals[vals.length-1],1);
+  const sc=schaal(Math.min(0,vals[0]),Math.max(vals[vals.length-1],1),4), mn=sc.mn, mx=sc.mx;
   const y=v=>onder-(v-mn)/(mx-mn)*(onder-boven);
   const x=t=>(t-van)/(tot-van)*W, bw=Math.max(1,stap/(tot-van)*W-(stap<=900000?.6:1.5));
-  let s="";
-  if(mn<0)s+='<line x1="0" x2="'+W+'" y1="'+y(0)+'" y2="'+y(0)+'" stroke="var(--rand)" stroke-width="1"/>';
+  let s=raster(sc.t,y,W);
   for(const [t,v] of p){
     if(t<van||t>=tot)continue;
     const voorbij=t+stap<=nu, isNu=huidig&&t===huidig[0];
@@ -938,10 +943,25 @@ function prijzen(){
   if(morgen)s+='<line x1="'+x(D.dag_einde_ms)+'" x2="'+x(D.dag_einde_ms)+'" y1="0" y2="'+onder+'" stroke="var(--zacht)" stroke-dasharray="3 4" stroke-width="1"/>';
   const ticks=[];
   for(let t=van;t<=tot;t+=(morgen?6:3)*3600000)ticks.push([t,uur(t)]);
-  box.innerHTML=kop+'<svg class="grafiek" viewBox="0 0 '+W+" "+H+'" preserveAspectRatio="none">'+s+"</svg>"+as(ticks,van,tot)+
+  box.innerHTML=kop+'<div class="metas">'+yas(sc.t,y,H,(v,top)=>komma(v,sc.st<1?1:0)+(top?" c&euro;":""))+
+    '<svg class="grafiek" viewBox="0 0 '+W+" "+H+'" preserveAspectRatio="none">'+s+"</svg><div></div>"+as(ticks,van,tot)+"</div>"+
     '<div class="legende"><span><i style="background:#fff"></i>nu</span><span><i style="background:var(--goed)"></i>goedkoop (laagste kwart)</span>'+
     '<span><i style="background:#6f8396"></i>gemiddeld</span><span><i style="background:var(--slecht)"></i>duur (hoogste kwart)</span>'+
     '<span>min '+komma(vals[0],1)+' &middot; max '+komma(vals[vals.length-1],1)+' c&euro;/kWh</span></div>';
+}
+function schaal(mn,mx,n){   // nette verdeling van de y-as: {mn, mx, t: [waarden], st: stap}
+  const ruw=Math.max(mx-mn,1e-9)/n, mag=Math.pow(10,Math.floor(Math.log10(ruw)));
+  const st=[1,2,2.5,5,10].map(f=>f*mag).find(v=>v>=ruw-1e-12);
+  const a=Math.floor(mn/st+1e-9)*st, b=Math.ceil(mx/st-1e-9)*st, t=[];
+  for(let v=a;v<=b+st/2;v+=st)t.push(Math.round(v/st)*st);
+  return {mn:a,mx:b,t:t,st:st};
+}
+function raster(ticks,y,W){   // horizontale rasterlijnen in de (uitgerekte) svg
+  return ticks.map(v=>'<line x1="0" x2="'+W+'" y1="'+y(v).toFixed(1)+'" y2="'+y(v).toFixed(1)+'" stroke="var(--rand)" stroke-width="1"'+
+    (v===0?'':' stroke-dasharray="3 5" opacity=".8"')+' vector-effect="non-scaling-stroke"/>').join("");
+}
+function yas(ticks,y,H,fmt){  // getallen links van de grafiek als gewone tekst (niet uitgerekt)
+  return '<div class="yas">'+ticks.map((v,i)=>'<span style="top:'+(y(v)/H*100).toFixed(2)+'%">'+fmt(v,i===ticks.length-1)+'</span>').join("")+'</div>';
 }
 function as(ticks,van,tot){   // tijdas als gewone tekst onder een uitgerekte svg
   return '<div class="as">'+ticks.map(([t,l],i)=>{const p=(t-van)/(tot-van)*100;
@@ -991,10 +1011,10 @@ function weer(){
   $("weerplaats").textContent=w.plaats||"";
   const dagnaam=(d,i)=>i===0?"vandaag":i===1?"morgen":new Date(d.datum+"T12:00").toLocaleDateString("nl-BE",{weekday:"long"});
   $("weerkop").innerHTML=(w.dagen||[]).map((d,i)=>'<div class="d">'+
-    (i===0&&w.nu&&w.nu.temp!=null?"<b>"+komma(w.nu.temp,0)+"°</b>":"<b>"+dagnaam(d,i)+"</b>")+
-    weerIcoon(i===0&&w.nu?w.nu.code:d.code,i===0&&w.nu?w.nu.dag:1)+komma(d.max,0)+"° / "+komma(d.min,0)+"°</div>").join("");
+    (i===0&&w.nu&&w.nu.temp!=null?"<b>"+komma(w.nu.temp,0)+" °C</b>":"<b>"+dagnaam(d,i)+"</b>")+
+    weerIcoon(i===0&&w.nu?w.nu.code:d.code,i===0&&w.nu?w.nu.dag:1)+komma(d.max,0)+" °C / "+komma(d.min,0)+" °C</div>").join("");
   let h='<div class="dagen">'+(w.dagen||[]).map((d,i)=>'<div class="wdag"><div class="klein">'+dagnaam(d,i)+"</div>"+
-    weerIcoon(d.code,1)+"<b>"+komma(d.max,0)+"°</b> / "+komma(d.min,0)+"°"+
+    weerIcoon(d.code,1)+"<b>"+komma(d.max,0)+" °C</b> / "+komma(d.min,0)+" °C"+
     '<div class="klein">'+WEERTEKST(d.code)+"</div>"+
     '<div class="klein">'+komma(d.neerslag,1)+" mm &middot; "+komma(d.zon_u,1)+" u zon</div>"+
     (d.zon_kwh!=null?'<div style="color:var(--zon);font-weight:650;margin-top:3px">≈ '+komma(d.zon_kwh,1)+" kWh</div>":"")+"</div>").join("")+"</div>";
@@ -1015,10 +1035,10 @@ function dagGrafiek(){
   const pts=D.vermogen, svg=$("dag"), W=1000, H=150, van=D.dag_start_ms, tot=D.dag_einde_ms;
   $("dag-leeg").style.display=pts.length?"none":"block";
   if(!pts.length){svg.innerHTML="";return}
-  let mx=Math.max(500,...pts.map(p=>p[1])), mn=Math.min(0,...pts.map(p=>p[1]));
-  mx*=1.08; mn*=1.08;
+  const sc=schaal(Math.min(0,...pts.map(p=>p[1])),Math.max(500,...pts.map(p=>p[1])),4), mx=sc.mx, mn=sc.mn;
   const y=v=>(mx-v)/(mx-mn)*(H-6)+3, x=t=>(t-van)/(tot-van)*W, b=x(van+300000)-x(van);
-  let s='<line x1="0" x2="'+W+'" y1="'+y(0)+'" y2="'+y(0)+'" stroke="var(--rand)" stroke-width="1"/>';
+  let s=raster(sc.t,y,W);
+  $("dag-yas").outerHTML=yas(sc.t,y,H,(v,top)=>komma(v/1000,sc.st<1000?1:0)+(top?" kW":"")).replace('class="yas"','class="yas" id="dag-yas"');
   for(let h=3;h<24;h+=3){const xx=h/24*W;s+='<line x1="'+xx+'" x2="'+xx+'" y1="0" y2="'+H+'" stroke="var(--rand)" stroke-width="1" stroke-dasharray="2 5" opacity=".6"/>'}
   for(const [t,v] of pts){
     const y0=y(Math.max(v,0)), y1=y(Math.min(v,0));
