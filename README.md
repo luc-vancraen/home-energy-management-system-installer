@@ -21,7 +21,7 @@ Het systeem **meet en rapporteert alleen**: het schrijft nooit naar een toestel.
 - **Netkosten per gemeente** (Vlaanderen): kies je gemeente en het systeem vult de officiële Fluvius-tarieven 2026
   in, plus de federale heffingen. Groenestroom- en WKK-certificaten krijgen een gangbare waarde die je met je
   tariefkaart vergelijkt.
-- **Dagrapport** elke ochtend, optioneel per mail.
+- **Dagrapport** elke ochtend, optioneel per mail. Ook een **mail als er een tijd niet gemeten wordt** (netwerk of meter weg, pc uit) en zodra het weer lukt.
 - **Marktprijzen** (day-ahead) via ENTSO-E (gratis token) of EnergyZero.
 - **Tabletweergave** op `/tablet`: een donkere pagina voor een tablet aan de muur, met de energiestroom, het
   lopende kwartier, marktprijzen, weer en zonprognose, gas en water, en kaarten (met eigen foto) voor zon,

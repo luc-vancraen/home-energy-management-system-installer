@@ -107,6 +107,8 @@ smtp_poort = 465
 gebruiker =
 van =
 naar =
+# Mail als er zo lang (minuten) niet gemeten wordt, en zodra het weer lukt (0 = uit)
+meetstop_minuten = 15
 # Het wachtwoord hoort NIET hier maar in .env als HEMS_MAIL_WACHTWOORD
 
 [opslag]

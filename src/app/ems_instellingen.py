@@ -226,8 +226,9 @@ def schema(cfg):
               "hulp": "In Vlaanderen tellen pieken onder 2,5 kW niet mee. Laat 2,5 staan tenzij je netbeheerder iets "
                       "anders zegt."},
          ]},
-        {"id": "mail", "titel": "Dagrapport per mail", "icoon": "✉️",
-         "intro": "Optioneel. Elke ochtend het rapport van gisteren in je mailbox.",
+        {"id": "mail", "titel": "Mail: dagrapport en meldingen", "icoon": "✉️",
+         "intro": "Optioneel. Elke ochtend het rapport van gisteren in je mailbox, en een melding als er een tijd "
+                  "niet gemeten wordt.",
          "velden": [
              {"id": "aan", "type": "vink", "label": "Dagrapport elke ochtend mailen"},
              {"id": "aanbieder", "type": "keuze", "label": "Mailaanbieder", "toon": ["aan", True],
@@ -244,6 +245,10 @@ def schema(cfg):
              {"id": "naar", "type": "tekst", "label": "Rapport sturen naar", "toon": ["aan", True],
               "plaats": "naam@voorbeeld.be"},
              {"id": "van", "type": "tekst", "label": "Afzender (leeg = gebruikersnaam)", "toon": ["aan", True]},
+             {"id": "meetstop_minuten", "type": "getal", "eenheid": "min", "toon": ["aan", True],
+              "label": "Melding als er zo lang niet gemeten wordt (0 = geen melding)",
+              "hulp": "Bv. netwerk of meter-dongle weg. Is het netwerk zelf weg, dan komt de mail zodra het terug "
+                      "is. Stond de pc uit, dan krijg je bij het opstarten een mail met de onderbreking."},
          ]},
         {"id": "dashboard", "titel": "Dashboard", "icoon": "🖥️",
          "intro": "Wie mag het dashboard bekijken, en op welk adres.",
@@ -354,7 +359,8 @@ def waarden(cfg, cfgpad):
                  "aanbieder": "gmail" if host == "smtp.gmail.com" or not host else "ander",
                  "smtp_host": host, "smtp_poort": poort_mail if poort_mail in ("465", "587") else "465",
                  "gebruiker": ec.cfg_str(cfg, "mail", "gebruiker"), "naar": ec.cfg_str(cfg, "mail", "naar"),
-                 "van": ec.cfg_str(cfg, "mail", "van"), "wachtwoord": bool(env.get("HEMS_MAIL_WACHTWOORD"))},
+                 "van": ec.cfg_str(cfg, "mail", "van"), "wachtwoord": bool(env.get("HEMS_MAIL_WACHTWOORD")),
+                 "meetstop_minuten": str(ec.cfg_int(cfg, "mail", "meetstop_minuten", 15))},
         "dashboard": {"beveiligen": dashboard_beveiligd(cfg, cfgpad),
                       "kijkwachtwoord": dashboard_beveiligd(cfg, cfgpad),
                       "poort": str(ec.cfg_int(cfg, "dashboard", "poort", 8080)),
@@ -711,7 +717,11 @@ def _opslaan(sectie, w, cfg, cfgpad, db_pad):
             ec.zet_env(envpad, "HEMS_MAIL_WACHTWOORD", ww)
         ec.zet_config(cfgpad, {("mail", "aan"): "ja" if aan else "nee", ("mail", "smtp_host"): host,
                                ("mail", "smtp_poort"): poort, ("mail", "gebruiker"): gebruiker,
-                               ("mail", "naar"): naar, ("mail", "van"): van})
+                               ("mail", "naar"): naar, ("mail", "van"): van,
+                               ("mail", "meetstop_minuten"): str(int(round(
+                                   _getal(w, "meetstop_minuten", 0, 1440, "Melding bij meetstop"))))
+                               if aan and str(w.get("meetstop_minuten", "")).strip() != "" else
+                               str(ec.cfg_int(ec.laad_config(cfgpad), "mail", "meetstop_minuten", 15))})
         if aan:
             bericht += " Klik op 'Testmail sturen' om te controleren."
 

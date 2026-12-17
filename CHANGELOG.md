@@ -1,5 +1,14 @@
 # Wijzigingen
 
+## 1.4.6 (17 december 2026)
+
+- **Mail bij een meetstop**: krijgt het meetsysteem een tijd geen metingen meer van de meter (netwerk weg, dongle uit,
+  router herstart), dan volgt een mail "HEMS: geen metingen sinds ...". Zodra er weer gemeten wordt, volgt een mail
+  met de onderbreking (van ... tot ..., duur, oorzaak). Stond de pc uit, dan komt die mail bij de eerste meting na het
+  opstarten. Lukt mailen niet (vaak is het netwerk zelf weg), dan opnieuw elke 5 minuten, tot 24 uur.
+- Werkt enkel met mail aan (Instellingen -> Mail). Nieuwe instelling "Melding als er zo lang niet gemeten wordt",
+  standaard 15 minuten, 0 = geen melding (`[mail] meetstop_minuten`). Niet in demo-modus.
+
 ## 1.4.5 (17 december 2026)
 
 - **Temperaturen in °C** in de weerberichten op de tablet (was enkel °).

@@ -29,7 +29,7 @@ if [ -z "${BASH_VERSION:-}" ]; then
 fi
 set -euo pipefail
 
-VERSIE="1.4.5"
+VERSIE="1.4.6"
 STANDAARD_DIR="$HOME/hems-systeem"
 ENERGYZERO="https://api.energyzero.nl/v1/energyprices"
 
@@ -44,6 +44,7 @@ BESTANDEN=(
     app/ems_netgebieden.py
     app/ems_vragenlijst.py
     app/ems_tablet.py
+    app/ems_meetstop.py
     config/ems.ini.example
     icoon/hems.png
     LEESMIJ.md

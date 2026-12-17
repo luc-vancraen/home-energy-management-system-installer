@@ -17,6 +17,7 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 import ems_common as ec
+import ems_meetstop
 
 _stop = False
 
@@ -179,7 +180,7 @@ def main():
     # Toestand die uit de config volgt; wordt opnieuw ingelezen zodra ems.ini wijzigt
     # (bv. via de pagina Instellingen van het dashboard), zonder herstart.
     st = {"mtime": ec.config_mtime(args.config), "db": None, "db_pad": None,
-          "demo": None, "url": "", "interval": 10, "wacht_gemeld": False}
+          "demo": None, "url": "", "interval": 10, "wacht_gemeld": False, "meetstop": None}
 
     def pas_toe(cfg):
         is_demo = ec.demo_actief(cfg, args.demo)
@@ -195,6 +196,21 @@ def main():
                 st["db"].close()
             st["db"] = ec.open_db(nieuw_pad)
             st["db_pad"] = nieuw_pad
+        # mail bij een meetstop: enkel met een echte meter en mail aan ([mail] meetstop_minuten, 0 = uit)
+        minuten = ec.cfg_int(cfg, "mail", "meetstop_minuten", 15) if ec.cfg_bool(cfg, "mail", "aan", False) else 0
+        if st["demo"] or not st["url"] or minuten <= 0:
+            st["meetstop"] = None
+        else:
+            vorige = st["meetstop"]
+            if vorige is None:
+                r = st["db"].execute("SELECT MAX(ts) FROM metingen").fetchone()
+                laatste = ec.parse_iso(r[0]) if r and r[0] else None
+            else:
+                laatste = vorige.laatste_ok
+            st["meetstop"] = ems_meetstop.Meetstop(
+                laatste, minuten, lambda o, t, c=cfg: ec.stuur_mail(c, args.config, o, t), ec.tijdzone(cfg))
+            if vorige is not None:
+                st["meetstop"].wachtrij, st["meetstop"].alarm = vorige.wachtrij, vorige.alarm
         bron = "demo" if st["demo"] else (st["url"] or "geen meter-url")
         print(f"{ec.iso(ec.utc_nu())} meten: {bron}, elke {st['interval']} s -> {st['db_pad']}")
 
@@ -232,11 +248,17 @@ def main():
                 if mislukt >= 3:
                     print(f"{ec.iso(ec.utc_nu())} meter weer bereikbaar na {mislukt} mislukte pogingen")
                 mislukt = 0
+                if st["meetstop"]:
+                    st["meetstop"].ok(ec.utc_nu())
                 ec.sluit_kwartieren(db)
             except Exception as e:
                 mislukt += 1
+                if st["meetstop"]:
+                    st["meetstop"].fout_gemeld(ec.utc_nu(), e)
                 if mislukt in (1, 3, 10) or mislukt % 60 == 0:
                     print(f"{ec.iso(ec.utc_nu())} waarschuwing: meting mislukt ({mislukt}x op rij): {e}", file=sys.stderr)
+        if st["meetstop"]:
+            st["meetstop"].verstuur()
         wacht = interval - (time.monotonic() - t0)
         if wacht > 0:
             time.sleep(min(wacht, interval))
