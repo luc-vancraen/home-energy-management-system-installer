@@ -379,7 +379,8 @@ def gas_water(conn, tz, cfg=None):
         laatste = conn.execute(f"SELECT MAX(ts) FROM metingen WHERE {kolom} IS NOT NULL").fetchone()[0]
         if not laatste or (nu - ec.parse_iso(laatste)).total_seconds() > 2 * 86400:
             continue                     # geen (werkende) meter: geen tegel
-        maand = ec.verbruik(conn, kolom, m_start, nu, tz, nu=nu)
+        w_start, _ = ec.dag_grenzen_utc(vandaag - timedelta(days=6), tz)
+        maand = ec.verbruik(conn, kolom, min(m_start, w_start), nu, tz, nu=nu)
         gist = ec.verbruik(conn, kolom, g_start, zelfde, tz, nu=nu)
         rond = lambda x: None if x is None else round(x * factor, 3)   # noqa: E731
         r = {"vandaag": rond(maand["dag"].get(vandaag, 0.0)),
@@ -387,7 +388,18 @@ def gas_water(conn, tz, cfg=None):
              "stand": _stand(conn, kolom, nu)}
         if maand["dekking"].get(vandaag, 0.0) < 0.95 and vandaag in maand["sinds"]:
             r["sinds"] = maand["sinds"][vandaag]
-        m_tot = sum(maand["dag"].values())
+        m_tot = sum(x for d, x in maand["dag"].items() if d >= vandaag.replace(day=1))
+        if naam == "gas":               # grafieken op de tablet: per uur vandaag, per dag de laatste 7 dagen
+            _, v_einde = ec.dag_grenzen_utc(vandaag, tz)
+            per_uur, u = [], v_start
+            while u < v_einde:          # in UTC stappen: klopt ook op de dagen van het uur verzetten
+                lu = u.astimezone(tz)
+                per_uur.append([lu.strftime("%H"), rond(maand["uur"].get(lu.replace(minute=0, second=0, microsecond=0)))])
+                u += timedelta(hours=1)
+            r["per_uur"] = per_uur
+            r["per_dag"] = [[d.strftime("%d/%m"), rond(maand["dag"].get(d)),
+                             d in maand["dag"] and maand["dekking"].get(d, 0.0) < 0.95]
+                            for d in (vandaag - timedelta(days=i) for i in range(6, -1, -1))]
         r["maand_onvolledig"] = sum(1 for d in range(1, vandaag.day + 1)
                                     if maand["dekking"].get(vandaag.replace(day=d), 0.0) < 0.95)
         if t is not None:
@@ -523,7 +535,7 @@ PAGINA = r"""<!doctype html>
 <style>
 :root{
  --achter:#0d141c;--kaart:#16212c;--kaart2:#1c2935;--rand:#27384a;--tekst:#e8eef4;--zacht:#93a4b5;
- --afname:#E69F00;--terug:#56B4E9;--zon:#F0C419;--bat:#2fbf8f;--auto:#b48cf2;
+ --afname:#E69F00;--terug:#56B4E9;--zon:#F0C419;--bat:#2fbf8f;--auto:#b48cf2;--gas:#e07fae;
  --goed:#2fbf8f;--let:#E69F00;--slecht:#e5654b;
  --r:18px;--gap:clamp(8px,1.4vw,14px)}
 *{box-sizing:border-box}
@@ -702,6 +714,14 @@ body.verberg{cursor:none}
    <div class="tegel" id="tg-gas" style="display:none"><div class="label">Gas</div><div class="getal" style="color:#e07fae" id="t-gas">-</div><div class="sub" id="t-gas-sub">m³</div><div class="verg" id="g-gas"></div></div>
    <div class="tegel" id="tg-water" style="display:none"><div class="label">Water</div><div class="getal" style="color:#7fd3e0" id="t-water">-</div><div class="sub" id="t-water-sub">liter</div><div class="verg" id="g-water"></div></div>
   </div>
+ </section>
+
+ <section class="kaart breed half" id="k-gas" style="display:none">
+  <h2>Gas <span class="extra klein" id="gas-uitleg">m³ per uur vandaag &middot; per dag de laatste 7 dagen</span></h2>
+  <svg class="grafiek" id="gas-uur" viewBox="0 0 1000 150" preserveAspectRatio="none" aria-label="Gasverbruik per uur vandaag"></svg>
+  <div class="as" id="gas-uur-as"></div>
+  <svg class="grafiek" id="gas-dag" viewBox="0 0 1000 110" preserveAspectRatio="none" style="height:110px;margin-top:10px" aria-label="Gasverbruik per dag, laatste 7 dagen"></svg>
+  <div class="as" id="gas-dag-as" style="height:34px"></div>
  </section>
 
  <div id="toestellen" style="display:contents"></div>
@@ -1011,6 +1031,36 @@ function dagGrafiek(){
   $("dag-as").outerHTML=as(ticks,van,van+24*3600000).replace('class="as"','class="as" id="dag-as"');
 }
 
+function staven(svgId,asId,rij,H,dec){   // rij: [label, waarde of null, onvolledig]; null = geen meting
+  const svg=$(svgId), W=1000, n=rij.length, bw=W/n, mx=Math.max(0.05,...rij.map(r=>r[1]||0))*1.15;
+  let s='<defs><pattern id="'+svgId+'-arc" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">'+
+        '<rect width="10" height="10" fill="var(--kaart)"/><line x1="0" y1="0" x2="0" y2="10" stroke="var(--gas)" stroke-width="5"/></pattern></defs>';
+  s+='<line x1="0" x2="'+W+'" y1="'+(H-1)+'" y2="'+(H-1)+'" stroke="var(--rand)" stroke-width="1"/>';
+  rij.forEach((r,i)=>{
+    if(r[1]==null)return;
+    const h=Math.max(r[1]>0?2:0.8,r[1]/mx*(H-18)), x=i*bw+bw*.12;
+    s+='<rect x="'+x.toFixed(1)+'" y="'+(H-1-h).toFixed(1)+'" width="'+(bw*.76).toFixed(1)+'" height="'+h.toFixed(1)+'" fill="'+
+       (r[2]?"url(#"+svgId+"-arc)":"var(--gas)")+'" stroke="var(--gas)" stroke-width="1"><title>'+r[0]+": "+komma(r[1],dec)+" m³"+
+       (r[2]?" (onvolledig gemeten)":"")+'</title></rect>';
+  });
+  svg.innerHTML=s;
+  const stap=n>12?3:1, l=[];
+  rij.forEach((r,i)=>{if(i%stap===0)l.push('<span style="left:'+((i+.5)/n*100).toFixed(2)+'%">'+r[0]+(n>12?"u":
+     "<br><b>"+(r[1]==null?"–":komma(r[1],dec)+(r[2]?"*":""))+"</b>")+'</span>')});
+  $(asId).innerHTML=l.join("");
+}
+
+function gasGrafiek(g){
+  $("k-gas").style.display=g&&g.per_uur?"":"none";
+  if(!g||!g.per_uur)return;
+  staven("gas-uur","gas-uur-as",g.per_uur.map(r=>[r[0],r[1],false]),150,3);
+  staven("gas-dag","gas-dag-as",g.per_dag,110,2);
+  const top=g.per_uur.reduce((m,r)=>r[1]!=null&&(m==null||r[1]>m[1])?r:m,null);
+  $("gas-uitleg").innerHTML="per uur vandaag"+(top?" (hoogste "+komma(top[1],3)+" m³ om "+top[0]+"u)":" (nog geen meting)")+
+    " &middot; per dag de laatste 7 dagen, in m³"+
+    (g.per_dag.some(r=>r[2]||r[1]==null)?" &middot; * = onvolledig gemeten, – = geen meting":"");
+}
+
 function zwaar(){
   fetch("/api/tablet",{cache:"no-store"}).then(r=>r.json()).then(d=>{
     D=d; K={kaarten:d.kaarten,plaatshouders:d.plaatshouders};
@@ -1034,7 +1084,7 @@ function zwaar(){
     if(gw.water){$("t-water").textContent=komma(gw.water.vandaag,0);$("t-water-sub").innerHTML="liter"+(gw.water.sinds?" (sinds "+gw.water.sinds+")":"")+" &middot; "+kostRegel(gw.water);vergelijk("g-water",gw.water.vandaag,gw.water.gisteren_tot_nu,true,0)}
     $("verg-uitleg").textContent=g.zelfde_uur?"gisteren = tot "+g.zelfde_uur:"";
     $("kw-vandaag").textContent=kw(v.hoogste_kwartier_w);
-    pieken(); prijzen(); dagGrafiek(); weer(); toestellen(); schema();
+    pieken(); prijzen(); dagGrafiek(); gasGrafiek(gw.gas); weer(); toestellen(); schema();
     $("voet").innerHTML="Bijgewerkt "+uur(d.nu_ms,{second:"2-digit"})+" &middot; <b>meten</b>, geen sturing"+
       (d.prijsbron?" &middot; prijzen "+d.prijsbron:"")+(d.weer&&d.weer.dagen?" &middot; weer Open-Meteo":"")+" &middot; HEMS-meetsysteem";
   }).catch(()=>{});

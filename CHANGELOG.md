@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 1.4.4 (17 december 2026)
+
+- **Gasgrafiek op de tablet**: nieuwe kaart "Gas" in de tabletweergave met het gasverbruik per uur van vandaag (met
+  het hoogste uur in de kop) en per dag over de laatste 7 dagen, met de waarde onder elke dag. Onvolledig gemeten
+  dagen zijn gearceerd en met * gemarkeerd, dagen zonder meting tonen –. De kaart verschijnt enkel als de digitale
+  meter een gasmeter doorgeeft.
+
 ## 1.4.3 (17 december 2026)
 
 - **Gas op de startpagina, met grafieken**: nieuw blok "Gas en water" met verbruik en kosten van die dag en van deze
