@@ -363,31 +363,37 @@ def _stand(conn, kolom, ts):
 
 def gas_water(conn, tz, cfg=None):
     """Gas (m3) en water (liter) van vandaag tot nu en van gisteren tot hetzelfde uur, met kosten als het
-    tarief bij Instellingen > Gas en water ingevuld is. Geen meter = geen sleutel."""
+    tarief bij Instellingen > Gas en water ingevuld is. Geen meter = geen sleutel. Stond de pc uit, dan telt
+    enkel wat gemeten is ('sinds' = vanaf wanneer, 'maand_onvolledig' = aantal dagen met een gat)."""
     import ems_kosten
     t = ems_kosten.gaswater(cfg) if cfg is not None else None
     nu = ec.utc_nu()
     vandaag = nu.astimezone(tz).date()
+    gisteren_d = vandaag - timedelta(days=1)
     m_start, _ = ec.dag_grenzen_utc(vandaag.replace(day=1), tz)
     v_start, _ = ec.dag_grenzen_utc(vandaag, tz)
-    g_start, _ = ec.dag_grenzen_utc(vandaag - timedelta(days=1), tz)
+    g_start, _ = ec.dag_grenzen_utc(gisteren_d, tz)
     zelfde = g_start + (nu - v_start)
     uit = {}
     for kolom, naam, factor in (("gas_m3", "gas", 1), ("water_m3", "water", 1000)):
         laatste = conn.execute(f"SELECT MAX(ts) FROM metingen WHERE {kolom} IS NOT NULL").fetchone()[0]
         if not laatste or (nu - ec.parse_iso(laatste)).total_seconds() > 2 * 86400:
             continue                     # geen (werkende) meter: geen tegel
-        a, b = _stand(conn, kolom, v_start), _stand(conn, kolom, nu)
-        c, d = _stand(conn, kolom, g_start), _stand(conn, kolom, zelfde)
-        def verschil(x, y, maximum=100):     # m3; groter = meter vervangen of teller verkeerd
-            return round((y - x) * factor, 3) if x is not None and y is not None and 0 <= y - x < maximum else None
-        r = {"vandaag": verschil(a, b), "gisteren_tot_nu": verschil(c, d), "stand": b}
-        maand = verschil(_stand(conn, kolom, m_start), b, 3000)
+        maand = ec.verbruik(conn, kolom, m_start, nu, tz, nu=nu)
+        gist = ec.verbruik(conn, kolom, g_start, zelfde, tz, nu=nu)
+        rond = lambda x: None if x is None else round(x * factor, 3)   # noqa: E731
+        r = {"vandaag": rond(maand["dag"].get(vandaag, 0.0)),
+             "gisteren_tot_nu": rond(gist["dag"].get(gisteren_d)) if gist["dekking"].get(gisteren_d, 0) >= 0.95 else None,
+             "stand": _stand(conn, kolom, nu)}
+        if maand["dekking"].get(vandaag, 0.0) < 0.95 and vandaag in maand["sinds"]:
+            r["sinds"] = maand["sinds"][vandaag]
+        m_tot = sum(maand["dag"].values())
+        r["maand_onvolledig"] = sum(1 for d in range(1, vandaag.day + 1)
+                                    if maand["dekking"].get(vandaag.replace(day=d), 0.0) < 0.95)
         if t is not None:
             kost = ems_kosten.kosten_gas if naam == "gas" else ems_kosten.kosten_water
-            m3 = lambda x: None if x is None else x / factor
-            r["kosten_vandaag"] = kost(m3(r["vandaag"]), 1, t)
-            r["kosten_maand"] = kost(m3(maand), vandaag.day, t)
+            r["kosten_vandaag"] = kost(maand["dag"].get(vandaag, 0.0), 1, t)
+            r["kosten_maand"] = kost(m_tot, vandaag.day, t)
         uit[naam] = r
     return uit
 
@@ -1024,8 +1030,8 @@ function zwaar(){
     document.querySelector(".tegels").classList.toggle("zes",!!(gw.gas&&gw.water));
     const kostRegel=x=>x.kosten_vandaag==null?'<a href="/instellingen#gaswater" style="color:var(--let)">prijs invullen</a>':
       euro(x.kosten_vandaag)+" vandaag &middot; maand "+euro(x.kosten_maand);
-    if(gw.gas){$("t-gas").textContent=komma(gw.gas.vandaag,2);$("t-gas-sub").innerHTML="m³ &middot; "+kostRegel(gw.gas);vergelijk("g-gas",gw.gas.vandaag,gw.gas.gisteren_tot_nu,true,2)}
-    if(gw.water){$("t-water").textContent=komma(gw.water.vandaag,0);$("t-water-sub").innerHTML="liter &middot; "+kostRegel(gw.water);vergelijk("g-water",gw.water.vandaag,gw.water.gisteren_tot_nu,true,0)}
+    if(gw.gas){$("t-gas").textContent=komma(gw.gas.vandaag,2);$("t-gas-sub").innerHTML="m³"+(gw.gas.sinds?" (sinds "+gw.gas.sinds+")":"")+" &middot; "+kostRegel(gw.gas);vergelijk("g-gas",gw.gas.vandaag,gw.gas.gisteren_tot_nu,true,2)}
+    if(gw.water){$("t-water").textContent=komma(gw.water.vandaag,0);$("t-water-sub").innerHTML="liter"+(gw.water.sinds?" (sinds "+gw.water.sinds+")":"")+" &middot; "+kostRegel(gw.water);vergelijk("g-water",gw.water.vandaag,gw.water.gisteren_tot_nu,true,0)}
     $("verg-uitleg").textContent=g.zelfde_uur?"gisteren = tot "+g.zelfde_uur:"";
     $("kw-vandaag").textContent=kw(v.hoogste_kwartier_w);
     pieken(); prijzen(); dagGrafiek(); weer(); toestellen(); schema();

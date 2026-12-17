@@ -224,8 +224,7 @@ def kosten_dag(db, datum, tz, cfg):
     start, einde = ec.dag_grenzen_utc(datum, tz)
     rows = db.execute("SELECT ts, import_kwh, export_kwh FROM metingen WHERE ts>=? AND ts<? ORDER BY ts",
                       (ec.iso(start), ec.iso(einde))).fetchall()
-    vorige = db.execute("SELECT import_kwh, export_kwh FROM metingen WHERE ts<? ORDER BY ts DESC LIMIT 1",
-                        (ec.iso(start),)).fetchone()
+    vorige = ec.vorige_stand(db, ("import_kwh", "export_kwh"), start)   # niet over een lang gat heen tellen
     prijzen = Prijzen(db, start, einde) if c["soort"] == "dynamisch" or c["inj_soort"] == "dynamisch" else None
     idx_af = idx_inj = (None, None)
     if c["soort"] in ("variabel", "blok"):

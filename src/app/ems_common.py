@@ -591,15 +591,125 @@ def lopend_kwartier(db):
     return round(di * 1000 / (verstreken / 3600), 1), einde   # kWh tussen twee tellerstanden -> W
 
 
+# Een meterstand van vóór een gat (pc uit, geen meting) mag niet als beginstand dienen: alles wat tijdens het gat
+# verbruikt werd, zou anders bij de eerste meting erna geteld worden (bv. 11 dagen gas als "vandaag").
+MAX_GAT_START = timedelta(hours=1)
+
+
+def vorige_stand(db, kolommen, start):
+    """Laatste meting vóór `start` (tuple van `kolommen`), maar enkel als ze hoogstens MAX_GAT_START oud is."""
+    k = ", ".join(kolommen)
+    niet_leeg = " AND ".join(f"{c} IS NOT NULL" for c in kolommen)
+    r = db.execute(f"SELECT ts, {k} FROM metingen WHERE ts<? AND {niet_leeg} ORDER BY ts DESC LIMIT 1",
+                   (iso(start),)).fetchone()
+    if r and start - parse_iso(r[0]) <= MAX_GAT_START:
+        return tuple(r[1:])
+    return None
+
+
+def verbruik(db, kolom, van, tot, tz, max_stap=50.0, nu=None):
+    """Verbruik van een teller (gas_m3, water_m3, ...) tussen `van` en `tot` (UTC), uit opeenvolgende metingen.
+
+    Een stap telt voor de lokale dag van de latere meting als beide metingen op die dag liggen, of als het gat
+    hoogstens MAX_GAT_START is. Een stap over een langer gat dat middernacht overschrijdt, telt niet: dan is
+    onbekend op welke dag het verbruik viel. Per uur telt enkel een stap over hoogstens MAX_GAT_START; een stap
+    over een langer gat binnen de dag telt wel voor de dag ('onverdeeld'), niet per uur.
+    -> {"dag": {date: m3}, "uur": {datetime lokaal uur: m3}, "onverdeeld": {date: m3},
+        "dekking": {date: 0..1}, "sinds": {date: "HH:MM"}}"""
+    nu = nu or utc_nu()
+    rows = db.execute(f"SELECT ts, {kolom} FROM metingen WHERE ts>=? AND ts<? AND {kolom} IS NOT NULL ORDER BY ts",
+                      (iso(van - MAX_GAT_START), iso(tot))).fetchall()
+    uit = {"dag": {}, "uur": {}, "onverdeeld": {}, "dekking": {}, "sinds": {}}
+    gedekt = {}
+    vorige = None
+    for ts, v in rows:
+        t = parse_iso(ts)
+        if vorige is not None and t >= van:
+            t0, v0 = vorige
+            d, gat = v - v0, t - t0
+            lt, lt0 = t.astimezone(tz), t0.astimezone(tz)
+            dag = lt.date()
+            if 0 <= d < max_stap and (lt0.date() == dag or gat <= MAX_GAT_START):
+                uit["dag"][dag] = uit["dag"].get(dag, 0.0) + d
+                dag_start = lt.replace(hour=0, minute=0, second=0, microsecond=0)
+                gedekt[dag] = gedekt.get(dag, 0.0) + min(gat, lt - dag_start).total_seconds()
+                if gat <= MAX_GAT_START:
+                    uur = lt.replace(minute=0, second=0, microsecond=0)
+                    uit["uur"][uur] = uit["uur"].get(uur, 0.0) + d
+                else:
+                    uit["onverdeeld"][dag] = uit["onverdeeld"].get(dag, 0.0) + d
+                if dag not in uit["sinds"]:
+                    begin = max(lt0, dag_start)
+                    uit["sinds"][dag] = begin.strftime("%H:%M")
+        vorige = (t, v)
+    for dag, sec in gedekt.items():
+        d_start, d_einde = dag_grenzen_utc(dag, tz)
+        lengte = (min(d_einde, nu, tot) - max(d_start, van)).total_seconds()
+        uit["dekking"][dag] = min(1.0, sec / lengte) if lengte > 0 else 1.0
+    return uit
+
+
+def svg_staven(staven, titel, eenheid, breedte=920, hoogte=240, kleur=None, dec=2):
+    """Staafgrafiek. staven: lijst van (label, waarde of None, onvolledig). Onvolledig = gearceerd en '*' boven
+    de staaf, geen waarde = '–' (kleur is nooit de enige drager: kleurenblindveilig)."""
+    kleur = kleur or KLEUR_IMPORT
+    waarden = [w for _, w, _ in staven if w is not None]
+    if not staven:
+        return ""
+    top = max(waarden + [0.0])
+    stap = 0.05
+    for s in (0.05, 0.1, 0.25, 0.5, 1, 2, 2.5, 5, 10, 25, 50, 100, 250, 500, 1000):
+        if top <= s * 4:
+            stap = s
+            break
+    else:
+        stap = top / 4
+    top = stap * 4
+    marge_l, marge_r, marge_b, marge_t = 55, 12, 30, 30
+    pw, ph = breedte - marge_l - marge_r, hoogte - marge_t - marge_b
+    n = len(staven)
+    bw = pw / n
+    delen = ['<defs><pattern id="arc" width="6" height="6" patternUnits="userSpaceOnUse" '
+             'patternTransform="rotate(45)"><rect width="6" height="6" fill="#fff"/>'
+             f'<line x1="0" y1="0" x2="0" y2="6" stroke="{kleur}" stroke-width="3"/></pattern></defs>']
+    for i in range(5):
+        v = stap * i
+        y = marge_t + ph - v / top * ph
+        delen.append(f'<line x1="{marge_l}" y1="{y:.1f}" x2="{breedte-marge_r}" y2="{y:.1f}" stroke="{KLEUR_RASTER}" stroke-width="0.6"/>')
+        delen.append(f'<text x="{marge_l-6}" y="{y+4:.1f}" text-anchor="end" font-size="10" fill="{KLEUR_TEKST}">{komma(v, 2 if stap < 1 else 0)}</text>')
+    elke = max(1, round(n / 16))
+    for i, (label, w, deels) in enumerate(staven):
+        x = marge_l + i * bw
+        if i % elke == 0:
+            delen.append(f'<text x="{x+bw/2:.1f}" y="{hoogte-10}" text-anchor="middle" font-size="10" fill="{KLEUR_TEKST}">{label}</text>')
+        if w is None:
+            delen.append(f'<text x="{x+bw/2:.1f}" y="{marge_t+ph-4}" text-anchor="middle" font-size="10" fill="#888">–</text>')
+            continue
+        h = w / top * ph if top else 0
+        vul = "url(#arc)" if deels else kleur
+        delen.append(f'<rect x="{x+bw*0.12:.1f}" y="{marge_t+ph-h:.1f}" width="{bw*0.76:.1f}" height="{max(h,0.5):.1f}" '
+                     f'fill="{vul}" stroke="{kleur}" stroke-width="1"><title>{label}: {komma(w, dec)} {eenheid}'
+                     f'{" (onvolledig gemeten)" if deels else ""}</title></rect>')
+        if deels:
+            delen.append(f'<text x="{x+bw/2:.1f}" y="{marge_t+ph-h-3:.1f}" text-anchor="middle" font-size="11" fill="{KLEUR_TEKST}">*</text>')
+    delen.append(f'<text x="{marge_l}" y="16" font-size="12" font-weight="bold" fill="{KLEUR_TEKST}">{titel}</text>')
+    uitleg = f"{eenheid}" + ("  —  gearceerd met *: onvolledig gemeten (pc stond uit), –: geen meting"
+                             if any(d or w is None for _, w, d in staven) else "")
+    delen.append(f'<text x="{breedte-marge_r}" y="16" text-anchor="end" font-size="11" fill="{KLEUR_TEKST}">{uitleg}</text>')
+    return (f'<svg width="{breedte}" height="{hoogte}" viewBox="0 0 {breedte} {hoogte}" '
+            f'xmlns="http://www.w3.org/2000/svg" role="img">{"".join(delen)}</svg>')
+
+
 def dag_totalen(db, datum, tz, cfg):
     """Afname (dag/nacht), injectie en kosten van een lokale kalenderdag."""
     start, einde = dag_grenzen_utc(datum, tz)
     rows = db.execute(
         "SELECT ts, import_kwh, export_kwh FROM metingen WHERE ts>=? AND ts<? ORDER BY ts",
         (iso(start), iso(einde))).fetchall()
-    laatste = db.execute(
-        "SELECT import_kwh, export_kwh FROM metingen WHERE ts<? ORDER BY ts DESC LIMIT 1",
-        (iso(start),)).fetchone()
+    laatste = vorige_stand(db, ("import_kwh", "export_kwh"), start)
+    vanaf = None                            # stond de pc bij middernacht uit: tellen vanaf de eerste meting
+    if laatste is None and rows:
+        vanaf = parse_iso(rows[0][0]).astimezone(tz).strftime("%H:%M")
     imp_dag = imp_nacht = exp = 0.0
     for ts, i, e in rows:
         if laatste and laatste[0] is not None:
@@ -623,6 +733,7 @@ def dag_totalen(db, datum, tz, cfg):
         "export_kwh": round(exp, 3),
         "kosten_eur": round(kost, 2),
         "metingen": len(rows),
+        "vanaf": vanaf,
     }
 
 

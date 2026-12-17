@@ -1,5 +1,14 @@
 # Wijzigingen
 
+## 1.4.3 (17 december 2026)
+
+- **Gas op de startpagina, met grafieken**: nieuw blok "Gas en water" met verbruik en kosten van die dag en van deze
+  maand, het gasverbruik per uur van die dag en per dag over de laatste 30 dagen (ook bij oudere dagen).
+- **Fout opgelost: verbruik van een periode dat de pc uit stond, werd bij de eerste dag erna geteld.** Na enkele dagen
+  uit toonde de tegel Gas bv. 85 m³ "vandaag" en telde de afname en teruglevering van die dagen mee. Nu telt een dag
+  enkel wat gemeten is: een beginstand die meer dan een uur oud is, wordt niet gebruikt. Zo'n dag staat als
+  "onvolledig gemeten, sinds HH:MM" vermeld; in de grafieken is ze gearceerd en met * gemarkeerd.
+
 ## 1.4.2 (17 december 2026)
 
 - **Melding van een nieuwe versie**: mislukte het opzoeken van de nieuwste versie (bv. de pc was net opgestart en

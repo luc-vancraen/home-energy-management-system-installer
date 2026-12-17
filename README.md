@@ -26,7 +26,8 @@ Het systeem **meet en rapporteert alleen**: het schrijft nooit naar een toestel.
 - **Tabletweergave** op `/tablet`: een donkere pagina voor een tablet aan de muur, met de energiestroom, het
   lopende kwartier, marktprijzen, weer en zonprognose, gas en water, en kaarten (met eigen foto) voor zon,
   batterij of auto die andere programma's aanleveren.
-- **Gas en water** uit dezelfde digitale meter, met je gas- en watertarief: verbruik en kosten van vandaag en deze maand.
+- **Gas en water** uit dezelfde digitale meter, met je gas- en watertarief: verbruik en kosten van vandaag en deze maand,
+  en grafieken van het gasverbruik per uur en per dag.
 - **Elke ochtend een back-up** van je metingen (de laatste 7 dagen), optioneel ook naar een USB-stick of netwerkmap.
 - **Melding bij een nieuwe versie** bovenaan het dashboard; de geïnstalleerde versie staat onderaan.
 - **Pagina Instellingen**: meter zoeken met één klik, contract, gemeente, mail, wachtwoord. Geen configuratiebestanden

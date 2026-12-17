@@ -186,6 +186,70 @@ def kaart(label, waarde, eenheid="", klasse=""):
             f'<div class="groot {klasse}">{waarde}</div><div class="label">{eenheid}</div></div>')
 
 
+def gas_water_sectie(conn, datum):
+    """Gas (en water) van een dag: tegels, gas per uur van die dag en per dag over de laatste 30 dagen.
+    Leeg als er geen gas- of watermeter is. Stond de pc uit, dan telt enkel wat gemeten is (gearceerd, met *)."""
+    nu = ec.utc_nu()
+    d_start, d_einde = ec.dag_grenzen_utc(datum, TZ)
+    eerste = datum - timedelta(days=29)
+    van, _ = ec.dag_grenzen_utc(min(eerste, datum.replace(day=1)), TZ)
+    tot = min(d_einde, nu)
+    t = ems_kosten.gaswater(CFG)
+    h, grafieken = [], []
+    for kolom, naam, eenheid, factor, kost in (("gas_m3", "Gas", "m³", 1, ems_kosten.kosten_gas),
+                                               ("water_m3", "Water", "liter", 1000, ems_kosten.kosten_water)):
+        heeft = conn.execute(f"SELECT 1 FROM metingen WHERE {kolom} IS NOT NULL AND ts<? LIMIT 1",
+                             (ec.iso(tot),)).fetchone()
+        if not heeft:
+            continue
+        v = ec.verbruik(conn, kolom, van, tot, TZ, nu=nu)
+        dag = v["dag"].get(datum)
+        dek = v["dekking"].get(datum, 0.0)
+        sub = ""
+        if dag is None:
+            sub = "geen meting die dag"
+        elif dek < 0.95:
+            sub = f"onvolledig: gemeten sinds {v['sinds'].get(datum, '?')}"
+        k_dag = kost(dag, 1, t) if dag is not None else None
+        maand = sum(x for dd, x in v["dag"].items() if dd.year == datum.year and dd.month == datum.month and dd <= datum)
+        n_onv = sum(1 for i in range(1, datum.day + 1) if v["dekking"].get(datum.replace(day=i), 0.0) < 0.95)
+        k_maand = kost(maand, datum.day, t)
+        dec = 2 if factor == 1 else 0
+        h.append(kaart(f"{naam} die dag" if datum != nu.astimezone(TZ).date() else f"{naam} vandaag",
+                       ec.komma(None if dag is None else dag * factor, dec),
+                       eenheid + (f" · {ec.euro(k_dag)}" if k_dag is not None else "") + (f" · {sub}" if sub else "")))
+        h.append(kaart(f"{naam} deze maand tot nu", ec.komma(maand * factor, dec),
+                       eenheid + (f" · {ec.euro(k_maand)}" if k_maand is not None else "")
+                       + (f" · {n_onv} dag(en) onvolledig gemeten" if n_onv else "")))
+        if kolom != "gas_m3":
+            continue
+        uren = []                       # geen waarde = geen meting in dat uur ('–'); 0 = gemeten, niets verbruikt
+        u = d_start
+        while u < d_einde:
+            lu = u.astimezone(TZ)
+            uren.append((lu.strftime("%H u"), v["uur"].get(lu.replace(minute=0, second=0, microsecond=0)), False))
+            u += timedelta(hours=1)
+        onv = v["onverdeeld"].get(datum)
+        titel = f"Gasverbruik per uur op {datum.strftime('%d/%m/%Y')}"
+        grafieken.append(ec.svg_staven(uren, titel, "m³", dec=3))
+        if onv:
+            grafieken.append(f"<p class='uitleg'>{ec.komma(onv, 3)} m³ werd verbruikt tijdens een onderbreking "
+                             "van de metingen; dat telt mee voor de dag, maar niet per uur.</p>")
+        dagen = []
+        for i in range(30):
+            dd = eerste + timedelta(days=i)
+            w = v["dag"].get(dd)
+            dagen.append((dd.strftime("%d/%m"), w, w is not None and v["dekking"].get(dd, 0.0) < 0.95))
+        grafieken.append(ec.svg_staven(dagen, f"Gasverbruik per dag, {eerste.strftime('%d/%m')} – "
+                                              f"{datum.strftime('%d/%m/%Y')}", "m³", dec=2))
+    if not h:
+        return ""
+    return ("<h2>Gas en water</h2><div class='kaarten'>" + "".join(h) + "</div>" + "".join(grafieken)
+            + ("" if ems_kosten.gas_ingevuld(t) else
+               "<p class='uitleg'>Vul je gasprijs in bij <a href='/instellingen#gaswater'>Instellingen &gt; Gas en "
+               "water</a> om ook de kosten te zien.</p>"))
+
+
 def dag_pagina(datum):
     conn = db()
     t = ec.dag_totalen(conn, datum, TZ, CFG)
@@ -201,6 +265,7 @@ def dag_pagina(datum):
         " WHERE einde_utc>? AND einde_utc<=? ORDER BY einde_utc DESC",
         (ec.iso(start), ec.iso(einde))).fetchall()
     prijzen = prijzen_van_dag(conn, datum)
+    gw = gas_water_sectie(conn, datum)
     conn.close()
 
     is_vandaag = datum == ec.utc_nu().astimezone(TZ).date()
@@ -263,7 +328,11 @@ tick();setInterval(tick,5000);setTimeout(()=>location.reload(),300000);
     if not tarief_ingevuld():
         h.append("<p class='uitleg'>Je contract is nog niet ingevuld, de kosten kloppen dus niet: "
                  "<a href='/instellingen#tarief'>vul het in bij Instellingen</a>.</p>")
+    if t.get("vanaf"):
+        h.append(f"<p class='uitleg'>Onvolledig gemeten: de pc stond bij het begin van de dag uit, de metingen "
+                 f"lopen sinds {t['vanaf']}. Verbruik van daarvoor telt niet mee (onbekend wanneer).</p>")
     h.append(grafiek)
+    h.append(gw)
 
     if kw:
         h.append("<h2>Kwartieren (nieuwste bovenaan)</h2><table>"
