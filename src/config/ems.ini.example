@@ -16,6 +16,20 @@ url =
 # ja = altijd demo, nee = nooit demo. Demo-data gaat naar een aparte databank.
 demo = auto
 interval_seconden = 10
+# Naam van deze meter (optioneel; nuttig bij twee meters, bv. Salon). Leeg = "Meter 1".
+naam =
+
+[meter2]
+# Optioneel: een tweede digitale meter (tweede aansluiting met eigen EAN), met een eigen uitleesdongle.
+# Eenvoudigst via het dashboard: Instellingen -> Tweede meter. Elke meter krijgt een eigen databank
+# (data/ems-meter2.db), eigen kwartierpieken, kosten en dagrapport; contract, mail en prijzen zijn gedeeld.
+# aan: auto (= aan zodra url ingevuld is) | ja | nee
+aan = auto
+url =
+naam =
+# Fasen en hoofdzekering van deze aansluiting (leeg = zoals bij [installatie])
+fasen =
+hoofdzekering_a =
 
 [installatie]
 fasen = 3

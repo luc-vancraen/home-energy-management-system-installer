@@ -670,7 +670,7 @@ body.verberg{cursor:none}
 <header class="kop">
  <div class="logo"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2"
   stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M12.5 11l-2.5 4h4l-2.5 4"/></svg></div>
- <div class="titel"><b>HEMS</b><span>energie thuis, live gemeten</span></div>
+ <div class="titel"><b>HEMS__METER__</b><span>energie thuis, live gemeten</span></div>
  <div class="rechts">
   <div class="weerkop" id="weerkop"></div>
   <div><div class="klok" id="klok">--:--</div><div class="datum" id="datum"></div></div>
@@ -1131,5 +1131,8 @@ setTimeout(()=>location.reload(),6*3600000);
 """
 
 
-def pagina(tz):
-    return PAGINA.replace("__TZ__", json.dumps(str(tz)))
+def pagina(tz, meter=""):
+    """meter: naam van de meter (enkel bij twee meters), komt naast HEMS in de kop."""
+    import html as _html
+    return PAGINA.replace("__TZ__", json.dumps(str(tz))).replace(
+        "__METER__", f" · {_html.escape(meter)}" if meter else "")

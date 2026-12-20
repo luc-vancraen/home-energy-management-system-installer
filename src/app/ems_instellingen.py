@@ -10,6 +10,7 @@ import html
 import json
 import os
 import re
+import sys
 import smtplib
 import urllib.error
 from datetime import timedelta
@@ -73,6 +74,29 @@ def schema(cfg):
               "opties": [["auto", "Automatisch: demo zolang er geen meter is ingevuld"],
                          ["ja", "Altijd demo (gesimuleerde metingen)"], ["nee", "Nooit demo"]],
               "hulp": "Demo-metingen gaan naar een aparte databank en komen nooit tussen je echte metingen."},
+             {"id": "naam", "type": "tekst", "label": "Naam van deze meter (optioneel)", "plaats": "bv. Salon of Woning",
+              "hulp": "Alleen nodig als je ook een tweede meter hebt: zo zie je op het dashboard en in de mails "
+                      "welke meter het is. Leeg = 'Meter 1'."},
+         ]},
+        {"id": "meter2", "titel": "Tweede meter", "icoon": "⚡",
+         "intro": "Optioneel. Heb je twee digitale meters (twee aansluitingen, elk met een eigen EAN-nummer), bv. een "
+                  "zaak en een woning? Dan meet het systeem ze allebei, elk met een eigen databank, eigen "
+                  "kwartierpieken en eigen kosten. Elke meter heeft een eigen uitleesdongle nodig.",
+         "velden": [
+             {"id": "aan", "type": "vink", "label": "Er is een tweede meter"},
+             {"id": "naam", "type": "tekst", "label": "Naam van de tweede meter", "toon": ["aan", True],
+              "plaats": "bv. Woning"},
+             {"id": "url", "type": "tekst", "label": "Adres van de tweede meter", "toon": ["aan", True],
+              "plaats": "http://192.168.1.51/api/v1/data",
+              "hulp": "Zoals bij de eerste meter: 'Zoek mijn meter' vindt ook de tweede dongle. Kies de andere."},
+             {"id": "fasen", "type": "keuze", "label": "Aantal fasen van deze aansluiting", "toon": ["aan", True],
+              "opties": [["1", "1 fase (enkelfasig)"], ["3", "3 fasen (driefasig)"]]},
+             {"id": "hoofdzekering", "type": "keuze", "label": "Hoofdzekering van deze aansluiting",
+              "toon": ["aan", True], "opties": [[str(a), f"{a} A"] for a in ZEKERINGEN]},
+             {"id": "i_meter2", "type": "info", "toon": ["aan", True],
+              "label": "Op het dashboard wissel je bovenaan tussen de twee meters; de tablet van de tweede meter staat "
+                       "op /m2/tablet. Contract, mail en marktprijzen gelden voor beide. Elke meter krijgt een eigen "
+                       "dagrapport en, als mail aan staat, een eigen mail."},
          ]},
         {"id": "tarief", "titel": "Contract en tarief", "icoon": "💶",
          "intro": "Neem de cijfers over van je <b>tariefkaart</b> (te vinden op de website van je leverancier) of je "
@@ -348,7 +372,9 @@ def waarden(cfg, cfgpad):
     fasen = str(ec.cfg_int(cfg, "installatie", "fasen", 3))
     zekering = str(ec.cfg_int(cfg, "installatie", "hoofdzekering_a", 25))
     return {
-        "meter": {"url": ec.cfg_str(cfg, "meter", "url"), "demo": demo if demo in ("auto", "ja", "nee") else "auto"},
+        "meter": {"url": ec.cfg_str(cfg, "meter", "url"), "demo": demo if demo in ("auto", "ja", "nee") else "auto",
+                  "naam": ec.cfg_str(cfg, "meter", "naam")},
+        "meter2": _meter2_waarden(cfg),
         "tarief": _tarief_waarden(cfg),
         "prijzen": {"bron": bron, "land": land, "token": bool(env.get("HEMS_PROVIDER_TOKEN"))},
         "gaswater": _gaswater_waarden(cfg),
@@ -370,6 +396,22 @@ def waarden(cfg, cfgpad):
                      "updates": ec.cfg_bool(cfg, "update", "controleren", True),
                      "backup_map": ec.cfg_str(cfg, "opslag", "backup_map")},
     }
+
+
+def _meter2_waarden(cfg):
+    m = ec.cfg_meter(cfg, 2)
+    fasen = str(ec.cfg_int(m, "installatie", "fasen", 3))
+    zek = str(ec.cfg_int(m, "installatie", "hoofdzekering_a", 25))
+    return {"aan": ec.meter2_aan(cfg), "naam": ec.cfg_str(cfg, "meter2", "naam"), "url": ec.cfg_str(cfg, "meter2", "url"),
+            "fasen": fasen if fasen in ("1", "3") else "3",
+            "hoofdzekering": zek if zek.isdigit() and int(zek) in ZEKERINGEN else "25"}
+
+
+def _naam_ok(naam, wat):
+    naam = str(naam or "").strip()
+    if "%" in naam or "\n" in naam or re.search(r"[#;]", naam) or len(naam) > 40:
+        raise Fout(f"De {wat} mag geen %, # of ; bevatten (max. 40 tekens).")
+    return naam
 
 
 def _tarief_waarden(cfg):
@@ -446,6 +488,27 @@ def overzicht(cfg, cfgpad, db_pad):
         zet("meter", "ok", f"Meet: nu {ec.kw_w(abs(laatste[1] or 0))} {'teruglevering' if (laatste[1] or 0) < 0 else 'afname'}")
     else:
         zet("meter", "let", "Geen verse metingen: is de meter bereikbaar?")
+
+    if not ec.meter2_aan(cfg):
+        zet("meter2", "opt", "Geen tweede meter (optioneel)")
+    else:
+        m2 = ec.cfg_meter(cfg, 2)
+        l2 = None
+        try:
+            db2 = ec.open_db(ec.db_pad(cfgpad, m2))
+            l2 = db2.execute("SELECT ts, vermogen_w FROM metingen ORDER BY ts DESC LIMIT 1").fetchone()
+            db2.close()
+        except Exception:
+            pass
+        naam = ec.meter_naam(cfg, 2)
+        if ec.demo_actief(m2):
+            zet("meter2", "let", f"{naam}: demo, nog geen adres ingevuld" if not ec.cfg_str(m2, "meter", "url")
+                else f"{naam}: demo-modus staat aan (zie Meter)")
+        elif l2 and (ec.utc_nu() - ec.parse_iso(l2[0])).total_seconds() < 60:
+            zet("meter2", "ok", f"{naam}: nu {ec.kw_w(abs(l2[1] or 0))} "
+                                f"{'teruglevering' if (l2[1] or 0) < 0 else 'afname'}")
+        else:
+            zet("meter2", "let", f"{naam}: geen verse metingen, is de meter bereikbaar?")
 
     w = waarden(cfg, cfgpad)
     import ems_kosten
@@ -559,8 +622,36 @@ def _opslaan(sectie, w, cfg, cfgpad, db_pad):
                 bericht += " Let op: de test lukt nu niet (" + t["fout"] + ")"
         elif demo == "nee":
             raise Fout("Zonder meteradres kan 'Nooit demo' niet: er is dan niets om te meten.")
-        ec.zet_config(cfgpad, {("meter", "url"): url, ("meter", "demo"): demo})
+        naam = _naam_ok(w.get("naam"), "naam van de meter")
+        ec.zet_config(cfgpad, {("meter", "url"): url, ("meter", "demo"): demo, ("meter", "naam"): naam})
         bericht += " Het meetprogramma neemt het binnen ca. 10 s over."
+
+    elif sectie == "meter2":
+        aan = bool(w.get("aan"))
+        z = {("meter2", "aan"): "ja" if aan else "nee"}
+        if aan:
+            url = str(w.get("url", "")).strip()
+            if not url:
+                raise Fout("Vul het adres van de tweede meter in (of zoek hem met 'Zoek mijn meter').")
+            if any(c.isspace() for c in url) or "%" in url:
+                raise Fout("Het adres mag geen spaties of %-tekens bevatten.")
+            if url == ec.cfg_str(cfg, "meter", "url"):
+                raise Fout("Dat is het adres van de eerste meter. Kies de andere dongle.")
+            t = ec.test_meter(url)
+            if not t["ok"] and t["fout"].startswith(("Het adres moet", "Alleen adressen")):
+                raise Fout(t["fout"])
+            if not t["ok"]:
+                bericht += " Let op: de test lukt nu niet (" + t["fout"] + ")"
+            fasen = _keuze(w, "fasen", ("1", "3"), "Aantal fasen")
+            zek = _keuze(w, "hoofdzekering", [str(a) for a in ZEKERINGEN], "Hoofdzekering")
+            z.update({("meter2", "url"): url, ("meter2", "naam"): _naam_ok(w.get("naam"), "naam van de meter"),
+                      ("meter2", "fasen"): fasen, ("meter2", "hoofdzekering_a"): zek})
+        ec.zet_config(cfgpad, z)
+        if aan:
+            _maandindex_kopieren(cfgpad, db_pad)
+            bericht += " Het meetprogramma begint binnen ca. 10 s ook de tweede meter te lezen."
+        else:
+            bericht += " De tweede meter wordt niet meer gelezen; zijn metingen blijven bewaard."
 
     elif sectie == "tarief":
         import ems_kosten
@@ -813,6 +904,23 @@ def maandindex_lijst(cfg, db_pad, maanden=4):
     return uit
 
 
+def _maandindex_kopieren(cfgpad, db_pad):
+    """De officiële maandindexen die al bij meter 1 staan, ook in de databank van meter 2 zetten."""
+    try:
+        m2 = ec.cfg_meter(ec.laad_config(cfgpad), 2)
+        bron = ec.open_db(db_pad)
+        rijen = bron.execute("SELECT * FROM maandindex").fetchall()
+        bron.close()
+        if not rijen:
+            return
+        doel = ec.open_db(ec.db_pad(cfgpad, m2))
+        with doel:
+            doel.executemany(f"INSERT OR REPLACE INTO maandindex VALUES({','.join('?' * len(rijen[0]))})", rijen)
+        doel.close()
+    except Exception as e:
+        print(f"waarschuwing: maandindex niet gekopieerd naar meter 2: {e}", file=sys.stderr)
+
+
 def maandindex_opslaan(data, db_pad):
     import ems_kosten
     maand = str(data.get("maand", ""))
@@ -959,14 +1067,14 @@ function teken(){const c=$('inhoud');c.innerHTML='';
  if(actief==='wachtwoord')return tekenWachtwoord(c);
  const s=S[actief],w=D.waarden[actief];
  const p=maak('div',{class:'paneel'},maak('h2',{},s.icoon+' '+s.titel),s.intro?maak('p',{class:'intro',html:s.intro}):null);
- if(actief==='meter')p.append(meterZoeker());
+ if(actief==='meter'||actief==='meter2')p.append(meterZoeker());
  for(const v of s.velden)p.append(veld(s,v,w));
  const kn=maak('div',{class:'knoppen'},
   maak('button',{type:'button',class:'hoofd',id:'bewaar',onclick:()=>bewaar(false)},'Opslaan'),
   maak('button',{type:'button',onclick:()=>bewaar(true)},'Opslaan en verder →'));
  if(actief==='tarief')p.append(maandIndexBlok());
  if(actief==='dashboard')p.append(fotoBlok());
- if(actief==='meter')kn.append(maak('button',{type:'button',id:'testknop',onclick:testMeter},'Test de meter'));
+ if(actief==='meter'||actief==='meter2')kn.append(maak('button',{type:'button',id:'testknop',onclick:testMeter},'Test de meter'));
  if(actief==='prijzen')kn.append(maak('button',{type:'button',id:'prijsknop',onclick:testPrijzen},'Test en haal de prijzen op'));
  if(actief==='mail'&&D.waarden.mail.aan)kn.append(maak('button',{type:'button',id:'mailknop',onclick:testMail},'Testmail sturen'));
  if(actief==='installatie'&&D.fasen_meter)kn.append(maak('button',{type:'button',onclick:()=>{zet('fasen',String(D.fasen_meter))}},'Neem over uit de meter ('+D.fasen_meter+' fase'+(D.fasen_meter>1?'n':'')+')'));

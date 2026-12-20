@@ -142,12 +142,14 @@ def haal(cfg, cfgpad, dagen=2):
 
 
 def bewaar(cfgpad, cfg, prijzen, bron):
-    db = ec.open_db(ec.db_pad(cfgpad, cfg))
-    with db:
-        for start_utc, prijs in prijzen:
-            db.execute("INSERT OR REPLACE INTO prijzen(start_utc, eur_kwh, bron) VALUES(?,?,?)",
-                       (ec.iso(start_utc), round(prijs, 5), bron))
-    db.close()
+    """In de databank van elke meter (bij twee meters staan de prijzen in beide)."""
+    for nr in ec.meter_nrs(cfg):
+        db = ec.open_db(ec.db_pad(cfgpad, ec.cfg_meter(cfg, nr)))
+        with db:
+            for start_utc, prijs in prijzen:
+                db.execute("INSERT OR REPLACE INTO prijzen(start_utc, eur_kwh, bron) VALUES(?,?,?)",
+                           (ec.iso(start_utc), round(prijs, 5), bron))
+        db.close()
 
 
 def main():

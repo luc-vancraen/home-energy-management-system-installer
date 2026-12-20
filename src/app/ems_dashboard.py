@@ -15,6 +15,7 @@ import hmac
 import html
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -30,11 +31,44 @@ import ems_vragenlijst as ev
 import ems_kosten
 import ems_tablet
 
-CFG = None
 CFG_PAD = None
 CFG_MTIME = None
-DB_PAD = None
-RAPPORT_MAP = None
+DB_PAD = None                 # databank van meter 1 (de pagina Instellingen werkt altijd met meter 1)
+RAPPORT_MAP = None            # rapporten van meter 1; die van meter 2 staan in de submap meter2/
+
+# Tweede meter: elk verzoek hoort bij één meter (meter 2 = adressen die beginnen met /m2/). Welke meter een
+# verzoek bedient, staat per draad in _LOKAAL; CFG geeft dan de configuratie zoals die meter ze ziet
+# (ec.cfg_meter), en db() opent de databank van die meter. Zo werken alle pagina's ongewijzigd voor beide meters.
+_LOKAAL = threading.local()
+_CFG_ECHT = None
+_VIEWS = {}                   # meternummer -> configuratie zoals die meter ze ziet
+_DB_PADEN = {}                # meternummer -> pad van zijn databank
+
+
+def _meter():
+    return getattr(_LOKAAL, "m", 1)
+
+
+class _CfgPerMeter:
+    """Gedraagt zich als de ConfigParser van de meter die het lopende verzoek bedient."""
+
+    def _c(self):
+        return _VIEWS.get(_meter()) or _CFG_ECHT
+
+    def __getattr__(self, naam):
+        return getattr(self._c(), naam)
+
+    def __getitem__(self, sleutel):
+        return self._c()[sleutel]
+
+    def __contains__(self, sleutel):
+        return sleutel in self._c()
+
+    def __iter__(self):
+        return iter(self._c())
+
+
+CFG = _CfgPerMeter()
 TZ = timezone.utc
 _CFG_SLOT = threading.Lock()
 
@@ -79,7 +113,7 @@ svg{background:#fff;border:1px solid #ddd;border-radius:8px;max-width:100%}
 
 def herlaad_config(forceer=False):
     """Lees ems.ini opnieuw als ze gewijzigd is (bv. via Instellingen); geen herstart nodig."""
-    global CFG, CFG_MTIME, TZ, DB_PAD, RAPPORT_MAP
+    global _CFG_ECHT, _VIEWS, _DB_PADEN, CFG_MTIME, TZ, DB_PAD, RAPPORT_MAP
     m = ec.config_mtime(CFG_PAD)
     if not forceer and m == CFG_MTIME:
         return
@@ -90,15 +124,42 @@ def herlaad_config(forceer=False):
             print(f"waarschuwing: configuratie onleesbaar, oude blijft actief: {e}", file=sys.stderr)
             CFG_MTIME = m
             return
-        CFG = nieuw
-        TZ = ec.tijdzone(CFG)
-        DB_PAD = ec.db_pad(CFG_PAD, CFG)
-        RAPPORT_MAP = ec.pad_in_project(CFG_PAD, ec.cfg_str(CFG, "rapport", "map", "rapporten"))
+        views = {nr: ec.cfg_meter(nieuw, nr) for nr in ec.meter_nrs(nieuw)}
+        _CFG_ECHT, _VIEWS = nieuw, views
+        _DB_PADEN = {nr: ec.db_pad(CFG_PAD, v) for nr, v in views.items()}
+        TZ = ec.tijdzone(nieuw)
+        DB_PAD = _DB_PADEN[1]
+        RAPPORT_MAP = ec.pad_in_project(CFG_PAD, ec.cfg_str(nieuw, "rapport", "map", "rapporten"))
         CFG_MTIME = m
 
 
 def db():
-    return ec.open_db(DB_PAD)
+    return ec.open_db(_DB_PADEN.get(_meter(), DB_PAD))
+
+
+def twee_meters():
+    return len(_VIEWS) > 1
+
+
+def meter_naam(nr=None):
+    return ec.meter_naam(_CFG_ECHT, nr or _meter())
+
+
+def rapport_map():
+    return RAPPORT_MAP if _meter() == 1 else os.path.join(RAPPORT_MAP, "meter2")
+
+
+def meter_keuze():
+    """Knoppen om tussen de twee meters te wisselen (leeg met één meter). /m1/ en /m2/ worden niet herschreven."""
+    if not twee_meters():
+        return ""
+    knop = lambda nr: (f"<b>{html.escape(meter_naam(nr))}</b>" if nr == _meter() else  # noqa: E731
+                       f"<a href='/m{nr}/'>{html.escape(meter_naam(nr))}</a>")
+    return f"<p class='nav meters'>Meter: {knop(1)} {knop(2)}</p>"
+
+
+# Op de pagina's van meter 2 krijgen de eigen adressen /m2/ ervoor (links, fetch, foto's); /instellingen niet.
+_M2_ADRES = re.compile(r"""(['"`])/(?=(?:dag/|tablet|rapporten|api/|['"`?#]))""")
 
 
 def laatste_meting(conn):
@@ -163,7 +224,7 @@ def maand_tot_nu(datum):
     d = datum.replace(day=1)
     vandaag = ec.utc_nu().astimezone(TZ).date()
     while d <= datum:
-        sleutel = (DB_PAD, d, CFG_MTIME)
+        sleutel = (_DB_PADEN.get(_meter(), DB_PAD), d, CFG_MTIME)
         if sleutel in _MAAND_CACHE:
             tot += _MAAND_CACHE[sleutel]
         else:
@@ -272,10 +333,12 @@ def dag_pagina(datum):
     is_vandaag = datum == ec.utc_nu().astimezone(TZ).date()
     gister = datum - timedelta(days=1)
     morgen = datum + timedelta(days=1)
-    h = [f"<html><head><meta charset='utf-8'><title>HEMS {datum.strftime('%d/%m/%Y')}</title>",
+    naam = f" – {html.escape(meter_naam())}" if twee_meters() else ""
+    h = [f"<html><head><meta charset='utf-8'><title>HEMS {datum.strftime('%d/%m/%Y')}{naam}</title>",
          "<meta name='viewport' content='width=device-width,initial-scale=1'>",
          f"<style>{STIJL}</style></head><body>"]
-    h.append("<h1>HEMS — energieoverzicht</h1>")
+    h.append(f"<h1>HEMS — energieoverzicht{naam}</h1>")
+    h.append(meter_keuze())
     if ec.demo_actief(CFG):
         h.append("<p class='fout' style='padding:8px'><strong>DEMO-MODUS:</strong> dit zijn gesimuleerde metingen, "
                  "niet die van je meter. Stel je meter in via <a href='/instellingen'>Instellingen</a>.</p>")
@@ -381,10 +444,11 @@ def csv_van_dag(datum):
 
 def rapporten_lijst():
     h = [f"<html><head><meta charset='utf-8'><title>HEMS rapporten</title><style>{STIJL}</style></head><body>"]
-    h.append("<h1>Dagrapporten</h1><p class='nav'><a href='/'>&larr; dashboard</a></p>")
+    naam = f" – {html.escape(meter_naam())}" if twee_meters() else ""
+    h.append(f"<h1>Dagrapporten{naam}</h1><p class='nav'><a href='/'>&larr; dashboard</a></p>")
     bestanden = []
-    if os.path.isdir(RAPPORT_MAP):
-        bestanden = sorted((f for f in os.listdir(RAPPORT_MAP) if f.endswith(".html")), reverse=True)
+    if os.path.isdir(rapport_map()):
+        bestanden = sorted((f for f in os.listdir(rapport_map()) if f.endswith(".html")), reverse=True)
     if not bestanden:
         h.append("<p>Nog geen rapporten. De rapporttimer maakt er elke ochtend een.</p>")
     for f in bestanden:
@@ -465,6 +529,8 @@ def _check_nieuw_wachtwoord(w1, w2):
 
 class Handler(BaseHTTPRequestHandler):
     def _stuur(self, tekst, type="text/html; charset=utf-8", code=200, koppen=()):
+        if _meter() == 2 and type.startswith("text/html"):
+            tekst = _M2_ADRES.sub(r"\1/m2/", tekst)
         data = tekst.encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", type)
@@ -524,9 +590,27 @@ class Handler(BaseHTTPRequestHandler):
             return oorsprong is None
         return urlparse(oorsprong).netloc == self.headers.get("Host", "")
 
+    def _kies_meter(self):
+        """Haal /m1/ of /m2/ van het adres en onthoud de meter voor dit verzoek. False = meter 2 bestaat niet."""
+        _LOKAAL.m = 1
+        pad = urlparse(self.path).path
+        for nr in (1, 2):
+            p = f"/m{nr}"
+            if pad == p or pad.startswith(p + "/"):
+                if nr not in _VIEWS:
+                    self._naar("/")
+                    return False
+                self.path = self.path[len(p):] or "/"
+                if not self.path.startswith("/"):
+                    self.path = "/" + self.path
+                _LOKAAL.m = nr
+        if urlparse(self.path).path.startswith("/instellingen"):
+            _LOKAAL.m = 1                 # instellingen gelden voor het hele systeem
+        return True
+
     def do_POST(self):
         herlaad_config()
-        if not self._toegang():
+        if not self._toegang() or not self._kies_meter():
             return
         pad = urlparse(self.path).path
         try:
@@ -569,6 +653,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(r)
             if pad == "/instellingen/maandindex":
                 r = ei.maandindex_opslaan(data, DB_PAD)
+                for nr, p in _DB_PADEN.items():        # de maandindex geldt voor beide meters
+                    if nr != 1 and r.get("ok", True):
+                        ei.maandindex_opslaan(data, p)
                 return self._json(r)
             if pad == "/instellingen/foto-weg":
                 return self._json(ems_tablet.verwijder_foto(CFG_PAD, str(data.get("soort", ""))))
@@ -683,7 +770,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         herlaad_config()
-        if not self._toegang():
+        if not self._toegang() or not self._kies_meter():
             return
         deel = urlparse(self.path)
         pad = deel.path
@@ -714,7 +801,7 @@ class Handler(BaseHTTPRequestHandler):
             elif pad == "/api/now":
                 self._stuur(json.dumps(status_json()), "application/json")
             elif pad == "/tablet":
-                self._stuur(ems_tablet.pagina(TZ))
+                self._stuur(ems_tablet.pagina(TZ, meter_naam() if twee_meters() else ""))
             elif pad.startswith("/tablet/foto/"):
                 f = ems_tablet.foto_bestand(CFG_PAD, pad[len("/tablet/foto/"):])
                 if not f:
@@ -741,7 +828,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._stuur(rapporten_lijst())
             elif pad.startswith("/rapporten/"):
                 naam = os.path.basename(pad[len("/rapporten/"):])
-                volledig = os.path.join(RAPPORT_MAP, naam)
+                volledig = os.path.join(rapport_map(), naam)
                 if os.path.isfile(volledig) and naam.endswith(".html"):
                     with open(volledig, encoding="utf-8") as f:
                         self._stuur(f.read())
@@ -772,11 +859,13 @@ def _cache_opwarmen():
     """Gas en water van de afgelopen maand al eens uitrekenen na het starten (op de achtergrond): zo staan de
     afgelopen uren in het geheugen voor de eerste bezoeker komt. Op een Raspberry Pi Zero scheelt dat veel."""
     try:
-        conn = db()
-        try:
-            gas_water_sectie(conn, ec.utc_nu().astimezone(TZ).date())
-        finally:
-            conn.close()
+        for nr in list(_VIEWS):
+            _LOKAAL.m = nr
+            conn = db()
+            try:
+                gas_water_sectie(conn, ec.utc_nu().astimezone(TZ).date())
+            finally:
+                conn.close()
     except Exception as e:                                   # nooit het dashboard laten vallen
         print(f"waarschuwing: opwarmen gas/water mislukt: {e}", file=sys.stderr)
 

@@ -1,5 +1,20 @@
 # Wijzigingen
 
+## 1.5.0 (20 december 2026)
+
+- **Tweede meter.** Heb je twee digitale meters (twee aansluitingen met elk een eigen EAN, bv. een zaak en een
+  woning), dan meet het systeem ze nu allebei. Instellen op de pagina Instellingen, onderdeel **Tweede meter**: aanvinken,
+  "Zoek mijn meter" voor de tweede dongle, een naam, het aantal fasen en de hoofdzekering. Elke meter heeft een eigen
+  databank (`data/ems-meter2.db`), eigen kwartierpieken en capaciteitstarief, eigen kosten, een eigen dagrapport
+  (`rapporten/meter2/`), back-up en mail, en een mail als hij niet meer meet. Contract, mail en marktprijzen zijn
+  gedeeld; de maandindexen gaan naar beide meters.
+- Op het dashboard wissel je bovenaan tussen de meters; de pagina's van meter 2 staan onder `/m2/` (bv. `/m2/tablet`
+  voor een tweede wandtablet). Beide meters krijgen een naam (bv. Salon en Woning), die ook in de titel, de tablet,
+  het dagrapport en de mails staat.
+- Zonder tweede meter verandert er niets. Uitzetten kan altijd; de metingen van meter 2 blijven dan bewaard.
+- "Mijn installatie" (vragenlijst voor later sturen met AI) vermeldt de twee meters.
+- Kleine correctie in "Mijn installatie": de hoofdzekering werd niet getoond.
+
 ## 1.4.7 (20 december 2026)
 
 - **Veel sneller op trage computers zoals een Raspberry Pi Zero.** Sinds 1.4.3 (gas en water met grafieken) las de

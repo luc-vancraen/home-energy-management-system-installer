@@ -133,6 +133,62 @@ def db_pad(cfgpad, cfg, forceer_demo=False):
     return pad
 
 
+# ---- tweede meter -------------------------------------------------------------------------------------------
+# Een zaak of huis kan twee digitale meters hebben (twee aansluitingen, elk met een eigen EAN en capaciteitstarief).
+# Meter 1 staat in [meter], meter 2 in [meter2]. Elke meter krijgt een eigen databank; voor meter 2 maakt
+# cfg_meter() een kopie van de configuratie waarin [meter], [installatie] en [opslag] die van meter 2 zijn. Zo
+# werkt alle bestaande code (meten, kosten, pieken, rapport, tablet) ongewijzigd per meter.
+METER_SLEUTELS_INSTALLATIE = ("fasen", "hoofdzekering_a", "minimum_piek_kw")
+
+
+def meter2_aan(cfg):
+    """Is er een tweede meter? [meter2] aan = ja/nee; standaard (auto) ja zodra er een adres is ingevuld."""
+    stand = cfg_str(cfg, "meter2", "aan", "auto").lower()
+    if stand in ("1", "ja", "j", "yes", "y", "true", "on"):
+        return True
+    if stand in ("0", "nee", "n", "no", "false", "off"):
+        return False
+    return bool(cfg_str(cfg, "meter2", "url"))
+
+
+def meter_nrs(cfg):
+    return [1, 2] if meter2_aan(cfg) else [1]
+
+
+def meter_naam(cfg, nr):
+    return cfg_str(cfg, "meter" if nr == 1 else "meter2", "naam") or f"Meter {nr}"
+
+
+def cfg_meter(cfg, nr):
+    """Configuratie zoals meter `nr` ze ziet. Meter 1: de configuratie zelf. Meter 2: een kopie met de url, naam,
+    installatiegegevens en databank van [meter2] (de rest, zoals contract, mail en demo-stand, is gedeeld)."""
+    if nr == 1:
+        return cfg
+    c = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))   # zelfde leesregels als laad_config
+    for sec in cfg.sections():
+        c[sec] = {k: v for k, v in cfg.items(sec, raw=True)}
+    for sec in ("meter", "installatie", "opslag"):
+        if not c.has_section(sec):
+            c.add_section(sec)
+    c["meter"]["url"] = cfg_str(cfg, "meter2", "url")
+    c["meter"]["naam"] = meter_naam(cfg, 2)
+    c["meter"]["nr"] = "2"
+    for k in METER_SLEUTELS_INSTALLATIE:
+        if cfg_str(cfg, "meter2", k):
+            c["installatie"][k] = cfg_str(cfg, "meter2", k)
+    eigen = cfg_str(cfg, "meter2", "db_pad")
+    if not eigen:
+        basis, ext = os.path.splitext(cfg_str(cfg, "opslag", "db_pad", "data/ems.db"))
+        eigen = basis + "-meter2" + (ext or ".db")
+    c["opslag"]["db_pad"] = eigen
+    return c
+
+
+def meter_nr(cfg):
+    """Het nummer van de meter waarvoor deze (afgeleide) configuratie geldt."""
+    return 2 if cfg_str(cfg, "meter", "nr") == "2" else 1
+
+
 def lees_env(pad):
     """Lees een eenvoudig .env-bestand (SLEUTEL=waarde per regel)."""
     waarden = {}
@@ -1008,7 +1064,8 @@ def backup_db(cfgpad, cfg, aantal=None):
     aantal = aantal or max(cfg_int(cfg, "opslag", "backup_aantal", 7), 1)
     doel_map = pad_in_project(cfgpad, "backup-db")
     os.makedirs(doel_map, exist_ok=True)
-    naam = "ems-" + utc_nu().strftime("%Y-%m-%d") + ".db.gz"
+    voorvoegsel = os.path.splitext(os.path.basename(bron))[0]        # ems, ems-meter2
+    naam = voorvoegsel + "-" + utc_nu().strftime("%Y-%m-%d") + ".db.gz"
     tmp_db = os.path.join(doel_map, ".bezig.db")
     tmp_gz = os.path.join(doel_map, ".bezig.db.gz")
     try:
@@ -1027,7 +1084,8 @@ def backup_db(cfgpad, cfg, aantal=None):
                 os.remove(f)
             except OSError:
                 pass
-    oud = sorted(f for f in os.listdir(doel_map) if re.fullmatch(r"ems-\d{4}-\d{2}-\d{2}\.db\.gz", f))
+    oud = sorted(f for f in os.listdir(doel_map)
+                 if re.fullmatch(re.escape(voorvoegsel) + r"-\d{4}-\d{2}-\d{2}\.db\.gz", f))
     for f in oud[:-aantal]:
         os.remove(os.path.join(doel_map, f))
     melding = f"back-up {naam} gemaakt in {doel_map}"
@@ -1042,7 +1100,8 @@ def backup_db(cfgpad, cfg, aantal=None):
             os.makedirs(sub, exist_ok=True)
             shutil.copy2(os.path.join(doel_map, naam), os.path.join(sub, naam + ".bezig"))
             os.replace(os.path.join(sub, naam + ".bezig"), os.path.join(sub, naam))
-            oud = sorted(f for f in os.listdir(sub) if re.fullmatch(r"ems-\d{4}-\d{2}-\d{2}\.db\.gz", f))
+            oud = sorted(f for f in os.listdir(sub)
+                         if re.fullmatch(re.escape(voorvoegsel) + r"-\d{4}-\d{2}-\d{2}\.db\.gz", f))
             for f in oud[:-aantal]:
                 os.remove(os.path.join(sub, f))
             melding += f", kopie in {sub}"

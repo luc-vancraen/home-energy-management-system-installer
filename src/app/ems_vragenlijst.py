@@ -392,9 +392,19 @@ def _bekend(cfg, db_pad):
     else:
         rij.append("Meter: HomeWizard P1 (lokale API v1), elke 10 s uitgelezen door het HEMS-meetsysteem")
     if f("installatie", "fasen"):
-        hz = f("installatie", "hoofdzekering")
+        hz = f("installatie", "hoofdzekering_a")
         rij.append(f"Aansluiting: {f('installatie', 'fasen')} fase(n), "
                    + (f"hoofdzekering {hz} A" if hz else "hoofdzekering niet ingevuld"))
+    if ec.meter2_aan(cfg):
+        m2 = ec.cfg_meter(cfg, 2)
+        n1, n2 = ec.meter_naam(cfg, 1), ec.meter_naam(cfg, 2)
+        rij.append(f"Twee digitale meters (twee aansluitingen, elk een eigen EAN en eigen capaciteitstarief): "
+                   f"meter 1 '{n1}' (databank {ec.cfg_str(cfg, 'opslag', 'db_pad', 'data/ems.db')}) en meter 2 '{n2}' "
+                   f"(databank {ec.cfg_str(m2, 'opslag', 'db_pad')}, {ec.cfg_str(m2, 'installatie', 'fasen')} fase(n), "
+                   f"hoofdzekering {ec.cfg_str(m2, 'installatie', 'hoofdzekering_a')} A"
+                   + (", nog in demo-modus" if ec.demo_actief(m2) else "")
+                   + "). Zonne-overschot op de ene meter kan niet naar een toestel op de andere meter; "
+                     "het kwartierbudget geldt per meter.")
     land = f("tarief", "land")
     if land:
         plaats = {"BE": "België", "NL": "Nederland"}.get(land, land)

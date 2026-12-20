@@ -85,6 +85,13 @@ het dashboard).
 - **Meter**: klik op **Zoek mijn meter**; het systeem zoekt HomeWizard-toestellen op
   je thuisnetwerk (alleen lezen) en toont ze in een keuzelijst. **Test** leest één
   meting en toont je huidige vermogen. **Opslaan** zet het adres in de config.
+- **Tweede meter** (optioneel): twee digitale meters, bv. een zaak en een woning of twee
+  aansluitingen in één gebouw? Elke meter heeft een eigen P1-dongle nodig. Vink "Er is een
+  tweede meter" aan, zoek de tweede dongle, geef beide meters een naam en sla op. Elke
+  meter krijgt een eigen databank (`data/ems-meter2.db`), eigen kwartierpieken, kosten,
+  dagrapport (`rapporten/meter2/`), back-up en mail. Contract, mail en marktprijzen zijn
+  gedeeld. Op het dashboard wissel je bovenaan van meter; de tablet van meter 2 is
+  `/m2/tablet`. Uitzetten kan altijd: de metingen blijven bewaard.
 - Wijzigingen gaan binnen ca. 10 seconden in; herstarten is niet nodig. Bij elke
   wijziging komt er een back-up van de config (`config/ems.ini.bak.*`). Bij een update bewaart de installer de vorige versie van gewijzigde programmabestanden in `backup/` (de laatste 5 updates).
 - Het beheerwachtwoord staat alleen als hash in `.env`. Vergeten? Verwijder de

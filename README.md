@@ -32,6 +32,8 @@ Het systeem **meet en rapporteert alleen**: het schrijft nooit naar een toestel.
 - **Melding bij een nieuwe versie** bovenaan het dashboard; de geïnstalleerde versie staat onderaan.
 - **Pagina Instellingen**: meter zoeken met één klik, contract, gemeente, mail, wachtwoord. Geen configuratiebestanden
   bewerken.
+- **Twee meters** (optioneel): bv. een zaak en een woning, elk met een eigen P1-dongle. Elke meter heeft zijn eigen
+  metingen, kwartierpieken, kosten, dagrapport en tabletweergave; op het dashboard wissel je met één klik.
 
 ## Wat heb je nodig
 
@@ -201,7 +203,8 @@ met je echte factuur.
 A simple home energy monitoring system for a Linux PC, installable **without AI and without terminal skills**.
 It reads your digital meter through a local P1 dongle (HomeWizard P1, local API v1), stores the readings and shows
 them on a web dashboard with costs like on your bill, quarter-hour peaks (Flemish capacity tariff) and a daily
-report, plus a wall-tablet view (`/tablet`) and gas and water usage and costs. It only measures and reports,
+report, plus a wall-tablet view (`/tablet`) and gas and water usage and costs. Optionally a second meter (second
+connection with its own P1 dongle), each with its own readings, peaks, costs and report. It only measures and reports,
 never controls a device, and runs fully local.
 
 Download `hems-systeem-install.sh` from the latest release and run `bash hems-systeem-install.sh`: on a desktop

@@ -12,6 +12,7 @@ import json
 import random
 import signal
 import sys
+import threading
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -153,8 +154,9 @@ def main():
     ap.add_argument("--config", required=True, help="pad naar ems.ini")
     ap.add_argument("--demo", action="store_true", help="gesimuleerde metingen forceren (standaard volgt [meter] demo in ems.ini)")
     ap.add_argument("--eenmalig", action="store_true", help="één meting lezen, tonen en stoppen")
+    ap.add_argument("--meter", type=int, choices=(1, 2), default=1, help="met --eenmalig: welke meter (standaard 1)")
     args = ap.parse_args()
-    cfg = ec.laad_config(args.config)
+    cfg = ec.cfg_meter(ec.laad_config(args.config), args.meter)
     is_demo = ec.demo_actief(cfg, args.demo)
 
     if args.eenmalig:
@@ -165,7 +167,8 @@ def main():
             return 0
         url = ec.cfg_str(cfg, "meter", "url")
         if not url:
-            print("FOUT: geen meter-url in de configuratie (sleutel [meter] url).", file=sys.stderr)
+            print(f"FOUT: geen meter-url in de configuratie (sleutel [{'meter' if args.meter == 1 else 'meter2'}] url).",
+                  file=sys.stderr)
             return 1
         try:
             eenmalig(url)
@@ -177,95 +180,155 @@ def main():
     signal.signal(signal.SIGTERM, _sig)
     signal.signal(signal.SIGINT, _sig)
 
-    # Toestand die uit de config volgt; wordt opnieuw ingelezen zodra ems.ini wijzigt
-    # (bv. via de pagina Instellingen van het dashboard), zonder herstart.
-    st = {"mtime": ec.config_mtime(args.config), "db": None, "db_pad": None,
-          "demo": None, "url": "", "interval": 10, "wacht_gemeld": False, "meetstop": None}
+    # Meter 1 meet in deze draad; een tweede meter ([meter2] in ems.ini) krijgt een eigen draad met een eigen
+    # databank. Wordt de tweede meter aan- of uitgezet op de pagina Instellingen, dan volgt dat zonder herstart.
+    m2 = None
+    lus1 = Meetlus(1, args)
+    while not _stop:
+        lus1.stap()
+        aan = ec.meter2_aan(lus1.basis)
+        if aan and (m2 is None or not m2.is_alive()):
+            stop2 = lambda: _stop or not ec.meter2_aan(lus1.basis)          # noqa: E731
+            # de meetlus (en dus de databankverbinding) wordt in de eigen draad gemaakt: SQLite vereist dat
+            m2 = threading.Thread(target=lambda: Meetlus(2, args).draai(stop2), name="meter2", daemon=True)
+            m2.start()
+        lus1.wacht()
+    lus1.sluit()
+    if m2 is not None:
+        m2.join(timeout=15)
+    print("ems_meterd gestopt")
+    return 0
 
-    def pas_toe(cfg):
+
+class Meetlus:
+    """Meet één meter: leest de config opnieuw bij een wijziging, schrijft naar de eigen databank, bewaakt meetstops."""
+
+    def __init__(self, nr, args):
+        self.nr, self.args = nr, args
+        self.mtime = None
+        self.cfg = None
+        self.db = self.db_pad = self.demo = self.meetstop = None
+        self.url, self.interval, self.wacht_gemeld, self.mislukt, self.t0 = "", 10, False, 0, 0.0
+        self.label = "" if nr == 1 else f"[{nr}] "
+        self._herlees(eerste=True)
+
+    def _log(self, tekst, fout=False):
+        print(f"{ec.iso(ec.utc_nu())} {self.label}{tekst}", file=sys.stderr if fout else sys.stdout)
+
+    def _herlees(self, eerste=False):
+        m = ec.config_mtime(self.args.config)
+        if not eerste and m == self.mtime:
+            return
+        self.mtime = m
+        try:
+            basis = ec.laad_config(self.args.config)
+        except Exception as e:
+            if self.cfg is None:
+                raise
+            self._log(f"waarschuwing: gewijzigde configuratie onleesbaar, oude blijft: {e}", fout=True)
+            return
+        if not eerste:
+            self._log("configuratie gewijzigd: opnieuw ingelezen")
+        self.basis = basis
+        self.cfg = ec.cfg_meter(basis, self.nr)
+        self.mislukt, self.wacht_gemeld = 0, False
+        self._pas_toe()
+
+    def _pas_toe(self):
+        cfg, args = self.cfg, self.args
         is_demo = ec.demo_actief(cfg, args.demo)
-        st["url"] = ec.cfg_str(cfg, "meter", "url")
-        st["interval"] = max(ec.cfg_int(cfg, "meter", "interval_seconden", 10), 1)
-        if is_demo and st["demo"] is None:
-            st["demo"] = DemoMeter()
+        self.url = ec.cfg_str(cfg, "meter", "url")
+        self.interval = max(ec.cfg_int(cfg, "meter", "interval_seconden", 10), 1)
+        if is_demo and self.demo is None:
+            self.demo = DemoMeter()
         elif not is_demo:
-            st["demo"] = None
+            self.demo = None
         nieuw_pad = ec.db_pad(args.config, cfg, args.demo)
-        if nieuw_pad != st["db_pad"]:
-            if st["db"] is not None:
-                st["db"].close()
-            st["db"] = ec.open_db(nieuw_pad)
-            st["db_pad"] = nieuw_pad
+        if nieuw_pad != self.db_pad:
+            if self.db is not None:
+                self.db.close()
+            self.db = ec.open_db(nieuw_pad)
+            self.db_pad = nieuw_pad
         # mail bij een meetstop: enkel met een echte meter en mail aan ([mail] meetstop_minuten, 0 = uit)
         minuten = ec.cfg_int(cfg, "mail", "meetstop_minuten", 15) if ec.cfg_bool(cfg, "mail", "aan", False) else 0
-        if st["demo"] or not st["url"] or minuten <= 0:
-            st["meetstop"] = None
+        if self.demo or not self.url or minuten <= 0:
+            self.meetstop = None
         else:
-            vorige = st["meetstop"]
+            vorige = self.meetstop
             if vorige is None:
-                r = st["db"].execute("SELECT MAX(ts) FROM metingen").fetchone()
+                r = self.db.execute("SELECT MAX(ts) FROM metingen").fetchone()
                 laatste = ec.parse_iso(r[0]) if r and r[0] else None
             else:
                 laatste = vorige.laatste_ok
-            st["meetstop"] = ems_meetstop.Meetstop(
-                laatste, minuten, lambda o, t, c=cfg: ec.stuur_mail(c, args.config, o, t), ec.tijdzone(cfg))
-            if vorige is not None:
-                st["meetstop"].wachtrij, st["meetstop"].alarm = vorige.wachtrij, vorige.alarm
-        bron = "demo" if st["demo"] else (st["url"] or "geen meter-url")
-        print(f"{ec.iso(ec.utc_nu())} meten: {bron}, elke {st['interval']} s -> {st['db_pad']}")
+            naam = ec.meter_naam(self.basis, self.nr) if ec.meter2_aan(self.basis) else ""
+            basis = self.basis
 
-    pas_toe(cfg)
-    mislukt = 0
-    while not _stop:
-        t0 = time.monotonic()
-        m = ec.config_mtime(args.config)
-        if m != st["mtime"]:
-            st["mtime"] = m
-            try:
-                cfg = ec.laad_config(args.config)
-                print(f"{ec.iso(ec.utc_nu())} configuratie gewijzigd: opnieuw ingelezen")
-                pas_toe(cfg)
-                mislukt = 0
-                st["wacht_gemeld"] = False
-            except Exception as e:
-                print(f"{ec.iso(ec.utc_nu())} waarschuwing: gewijzigde configuratie onleesbaar, oude blijft: {e}", file=sys.stderr)
-        demo, url, db, interval = st["demo"], st["url"], st["db"], st["interval"]
-        if not demo and not url:
-            if not st["wacht_gemeld"]:
-                print("geen meter-url en demo = nee: wacht tot er een meter is ingesteld "
-                      "(dashboard -> Instellingen, of [meter] url in ems.ini)", file=sys.stderr)
-                st["wacht_gemeld"] = True
+            def stuur(o, t):
+                if naam:                       # bij twee meters: zeggen welke
+                    o, t = f"{o} ({naam})", f"Meter: {naam}\n\n{t}"
+                ec.stuur_mail(basis, self.args.config, o, t)
+            self.meetstop = ems_meetstop.Meetstop(laatste, minuten, stuur, ec.tijdzone(cfg))
+            if vorige is not None:
+                self.meetstop.wachtrij, self.meetstop.alarm = vorige.wachtrij, vorige.alarm
+        bron = "demo" if self.demo else (self.url or "geen meter-url")
+        self._log(f"meten: {bron}, elke {self.interval} s -> {self.db_pad}")
+
+    def stap(self):
+        """Eén meting (of wachten op een meter-url)."""
+        self.t0 = time.monotonic()
+        self._herlees()
+        if not self.demo and not self.url:
+            if not self.wacht_gemeld:
+                sectie = "[meter] url" if self.nr == 1 else "[meter2] url"
+                self._log("geen meter-url en demo = nee: wacht tot er een meter is ingesteld "
+                          f"(dashboard -> Instellingen, of {sectie} in ems.ini)", fout=True)
+                self.wacht_gemeld = True
         else:
             try:
-                d = demo.lees() if demo else lees_meter(url)
+                d = self.demo.lees() if self.demo else lees_meter(self.url)
                 rij = hw_naar_rij(d)
                 try:
-                    db.execute(INSERT, rij)
-                    db.commit()
+                    self.db.execute(INSERT, rij)
+                    self.db.commit()
                 except Exception:
-                    db.rollback()
+                    self.db.rollback()
                     raise
-                if mislukt >= 3:
-                    print(f"{ec.iso(ec.utc_nu())} meter weer bereikbaar na {mislukt} mislukte pogingen")
-                mislukt = 0
-                if st["meetstop"]:
-                    st["meetstop"].ok(ec.utc_nu())
-                ec.sluit_kwartieren(db)
+                if self.mislukt >= 3:
+                    self._log(f"meter weer bereikbaar na {self.mislukt} mislukte pogingen")
+                self.mislukt = 0
+                if self.meetstop:
+                    self.meetstop.ok(ec.utc_nu())
+                ec.sluit_kwartieren(self.db)
             except Exception as e:
-                mislukt += 1
-                if st["meetstop"]:
-                    st["meetstop"].fout_gemeld(ec.utc_nu(), e)
-                if mislukt in (1, 3, 10) or mislukt % 60 == 0:
-                    print(f"{ec.iso(ec.utc_nu())} waarschuwing: meting mislukt ({mislukt}x op rij): {e}", file=sys.stderr)
-        if st["meetstop"]:
-            st["meetstop"].verstuur()
-        wacht = interval - (time.monotonic() - t0)
+                self.mislukt += 1
+                if self.meetstop:
+                    self.meetstop.fout_gemeld(ec.utc_nu(), e)
+                if self.mislukt in (1, 3, 10) or self.mislukt % 60 == 0:
+                    self._log(f"waarschuwing: meting mislukt ({self.mislukt}x op rij): {e}", fout=True)
+        if self.meetstop:
+            self.meetstop.verstuur()
+
+    def wacht(self):
+        wacht = self.interval - (time.monotonic() - self.t0)
         if wacht > 0:
-            time.sleep(min(wacht, interval))
-    db = st["db"]
-    db.close()
-    print("ems_meterd gestopt")
-    return 0
+            time.sleep(min(wacht, self.interval))
+
+    def sluit(self):
+        if self.db is not None:
+            self.db.close()
+            self.db = None
+
+    def draai(self, moet_stoppen):
+        """Voor de draad van meter 2: meten tot moet_stoppen() waar is."""
+        try:
+            while not moet_stoppen():
+                self.stap()
+                self.wacht()
+        except Exception as e:
+            self._log(f"FOUT: meten gestopt: {e}", fout=True)
+        finally:
+            self.sluit()
+            self._log("meten gestopt")
 
 
 if __name__ == "__main__":
