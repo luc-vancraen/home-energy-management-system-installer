@@ -1,15 +1,21 @@
 # Wijzigingen
 
+## 1.5.1 (20 december 2026)
+
+- Tweede meter: bij het aanzetten vraagt Instellingen nu een naam voor **beide** meters (verplicht en verschillend),
+  zonder voorgestelde naam: je kiest zelf. Het overzicht meldt het als een naam ontbreekt.
+- Algemene voorbeelden in de uitleg (bv. woning en bijgebouw, woning en praktijk, twee appartementen).
+
 ## 1.5.0 (20 december 2026)
 
-- **Tweede meter.** Heb je twee digitale meters (twee aansluitingen met elk een eigen EAN, bv. een zaak en een
-  woning), dan meet het systeem ze nu allebei. Instellen op de pagina Instellingen, onderdeel **Tweede meter**: aanvinken,
+- **Tweede meter.** Heb je twee digitale meters (twee aansluitingen met elk een eigen EAN, bv. woning en
+  bijgebouw), dan meet het systeem ze nu allebei. Instellen op de pagina Instellingen, onderdeel **Tweede meter**: aanvinken,
   "Zoek mijn meter" voor de tweede dongle, een naam, het aantal fasen en de hoofdzekering. Elke meter heeft een eigen
   databank (`data/ems-meter2.db`), eigen kwartierpieken en capaciteitstarief, eigen kosten, een eigen dagrapport
   (`rapporten/meter2/`), back-up en mail, en een mail als hij niet meer meet. Contract, mail en marktprijzen zijn
   gedeeld; de maandindexen gaan naar beide meters.
 - Op het dashboard wissel je bovenaan tussen de meters; de pagina's van meter 2 staan onder `/m2/` (bv. `/m2/tablet`
-  voor een tweede wandtablet). Beide meters krijgen een naam (bv. Salon en Woning), die ook in de titel, de tablet,
+  voor een tweede wandtablet). Beide meters krijgen een naam naar keuze, die ook in de titel, de tablet,
   het dagrapport en de mails staat.
 - Zonder tweede meter verandert er niets. Uitzetten kan altijd; de metingen van meter 2 blijven dan bewaard.
 - "Mijn installatie" (vragenlijst voor later sturen met AI) vermeldt de twee meters.

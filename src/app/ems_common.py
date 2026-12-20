@@ -134,7 +134,7 @@ def db_pad(cfgpad, cfg, forceer_demo=False):
 
 
 # ---- tweede meter -------------------------------------------------------------------------------------------
-# Een zaak of huis kan twee digitale meters hebben (twee aansluitingen, elk met een eigen EAN en capaciteitstarief).
+# Een adres kan twee digitale meters hebben (twee aansluitingen, elk met een eigen EAN en capaciteitstarief).
 # Meter 1 staat in [meter], meter 2 in [meter2]. Elke meter krijgt een eigen databank; voor meter 2 maakt
 # cfg_meter() een kopie van de configuratie waarin [meter], [installatie] en [opslag] die van meter 2 zijn. Zo
 # werkt alle bestaande code (meten, kosten, pieken, rapport, tablet) ongewijzigd per meter.

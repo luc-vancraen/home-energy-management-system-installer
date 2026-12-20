@@ -32,7 +32,7 @@ Het systeem **meet en rapporteert alleen**: het schrijft nooit naar een toestel.
 - **Melding bij een nieuwe versie** bovenaan het dashboard; de geïnstalleerde versie staat onderaan.
 - **Pagina Instellingen**: meter zoeken met één klik, contract, gemeente, mail, wachtwoord. Geen configuratiebestanden
   bewerken.
-- **Twee meters** (optioneel): bv. een zaak en een woning, elk met een eigen P1-dongle. Elke meter heeft zijn eigen
+- **Twee meters** (optioneel): bv. twee aansluitingen op één adres, elk met een eigen P1-dongle. Elke meter heeft zijn eigen
   metingen, kwartierpieken, kosten, dagrapport en tabletweergave; op het dashboard wissel je met één klik.
 
 ## Wat heb je nodig

@@ -16,7 +16,7 @@ url =
 # ja = altijd demo, nee = nooit demo. Demo-data gaat naar een aparte databank.
 demo = auto
 interval_seconden = 10
-# Naam van deze meter (optioneel; nuttig bij twee meters, bv. Salon). Leeg = "Meter 1".
+# Naam van deze meter, zelf te kiezen (verplicht bij twee meters). Leeg = "Meter 1".
 naam =
 
 [meter2]
@@ -26,6 +26,7 @@ naam =
 # aan: auto (= aan zodra url ingevuld is) | ja | nee
 aan = auto
 url =
+# Naam van de tweede meter, zelf te kiezen (verplicht)
 naam =
 # Fasen en hoofdzekering van deze aansluiting (leeg = zoals bij [installatie])
 fasen =

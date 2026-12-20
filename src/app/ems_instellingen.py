@@ -74,18 +74,20 @@ def schema(cfg):
               "opties": [["auto", "Automatisch: demo zolang er geen meter is ingevuld"],
                          ["ja", "Altijd demo (gesimuleerde metingen)"], ["nee", "Nooit demo"]],
               "hulp": "Demo-metingen gaan naar een aparte databank en komen nooit tussen je echte metingen."},
-             {"id": "naam", "type": "tekst", "label": "Naam van deze meter (optioneel)", "plaats": "bv. Salon of Woning",
-              "hulp": "Alleen nodig als je ook een tweede meter hebt: zo zie je op het dashboard en in de mails "
-                      "welke meter het is. Leeg = 'Meter 1'."},
+             {"id": "naam", "type": "tekst", "label": "Naam van deze meter",
+              "hulp": "Alleen nodig als je ook een tweede meter hebt (dan verplicht): zo zie je op het dashboard en "
+                      "in de mails welke meter het is. Kies zelf een naam, bv. naar het gebouw of de aansluiting."},
          ]},
         {"id": "meter2", "titel": "Tweede meter", "icoon": "⚡",
-         "intro": "Optioneel. Heb je twee digitale meters (twee aansluitingen, elk met een eigen EAN-nummer), bv. een "
-                  "zaak en een woning? Dan meet het systeem ze allebei, elk met een eigen databank, eigen "
+         "intro": "Optioneel. Heb je twee digitale meters (twee aansluitingen, elk met een eigen EAN-nummer), bv. "
+                  "woning en bijgebouw, woning en praktijk of twee appartementen? Dan meet het systeem ze allebei, elk met een eigen databank, eigen "
                   "kwartierpieken en eigen kosten. Elke meter heeft een eigen uitleesdongle nodig.",
          "velden": [
              {"id": "aan", "type": "vink", "label": "Er is een tweede meter"},
+             {"id": "naam1", "type": "tekst", "label": "Naam van de eerste meter", "toon": ["aan", True],
+              "hulp": "Verplicht bij twee meters. Kies zelf een naam die zegt welke aansluiting het is."},
              {"id": "naam", "type": "tekst", "label": "Naam van de tweede meter", "toon": ["aan", True],
-              "plaats": "bv. Woning"},
+              "hulp": "Verplicht, en anders dan de naam van de eerste meter."},
              {"id": "url", "type": "tekst", "label": "Adres van de tweede meter", "toon": ["aan", True],
               "plaats": "http://192.168.1.51/api/v1/data",
               "hulp": "Zoals bij de eerste meter: 'Zoek mijn meter' vindt ook de tweede dongle. Kies de andere."},
@@ -402,7 +404,8 @@ def _meter2_waarden(cfg):
     m = ec.cfg_meter(cfg, 2)
     fasen = str(ec.cfg_int(m, "installatie", "fasen", 3))
     zek = str(ec.cfg_int(m, "installatie", "hoofdzekering_a", 25))
-    return {"aan": ec.meter2_aan(cfg), "naam": ec.cfg_str(cfg, "meter2", "naam"), "url": ec.cfg_str(cfg, "meter2", "url"),
+    return {"aan": ec.meter2_aan(cfg), "naam1": ec.cfg_str(cfg, "meter", "naam"),
+            "naam": ec.cfg_str(cfg, "meter2", "naam"), "url": ec.cfg_str(cfg, "meter2", "url"),
             "fasen": fasen if fasen in ("1", "3") else "3",
             "hoofdzekering": zek if zek.isdigit() and int(zek) in ZEKERINGEN else "25"}
 
@@ -501,7 +504,9 @@ def overzicht(cfg, cfgpad, db_pad):
         except Exception:
             pass
         naam = ec.meter_naam(cfg, 2)
-        if ec.demo_actief(m2):
+        if not ec.cfg_str(cfg, "meter", "naam") or not ec.cfg_str(cfg, "meter2", "naam"):
+            zet("meter2", "let", "Geef beide meters een naam")
+        elif ec.demo_actief(m2):
             zet("meter2", "let", f"{naam}: demo, nog geen adres ingevuld" if not ec.cfg_str(m2, "meter", "url")
                 else f"{naam}: demo-modus staat aan (zie Meter)")
         elif l2 and (ec.utc_nu() - ec.parse_iso(l2[0])).total_seconds() < 60:
@@ -623,6 +628,8 @@ def _opslaan(sectie, w, cfg, cfgpad, db_pad):
         elif demo == "nee":
             raise Fout("Zonder meteradres kan 'Nooit demo' niet: er is dan niets om te meten.")
         naam = _naam_ok(w.get("naam"), "naam van de meter")
+        if not naam and ec.meter2_aan(cfg):
+            raise Fout("Je hebt twee meters: geef deze meter een naam.")
         ec.zet_config(cfgpad, {("meter", "url"): url, ("meter", "demo"): demo, ("meter", "naam"): naam})
         bericht += " Het meetprogramma neemt het binnen ca. 10 s over."
 
@@ -642,9 +649,15 @@ def _opslaan(sectie, w, cfg, cfgpad, db_pad):
                 raise Fout(t["fout"])
             if not t["ok"]:
                 bericht += " Let op: de test lukt nu niet (" + t["fout"] + ")"
+            naam1 = _naam_ok(w.get("naam1"), "naam van de eerste meter")
+            naam2 = _naam_ok(w.get("naam"), "naam van de tweede meter")
+            if not naam1 or not naam2:
+                raise Fout("Geef beide meters een naam, zodat je op het dashboard en in de mails ziet welke meter het is.")
+            if naam1.lower() == naam2.lower():
+                raise Fout("Geef de twee meters een verschillende naam.")
             fasen = _keuze(w, "fasen", ("1", "3"), "Aantal fasen")
             zek = _keuze(w, "hoofdzekering", [str(a) for a in ZEKERINGEN], "Hoofdzekering")
-            z.update({("meter2", "url"): url, ("meter2", "naam"): _naam_ok(w.get("naam"), "naam van de meter"),
+            z.update({("meter2", "url"): url, ("meter", "naam"): naam1, ("meter2", "naam"): naam2,
                       ("meter2", "fasen"): fasen, ("meter2", "hoofdzekering_a"): zek})
         ec.zet_config(cfgpad, z)
         if aan:
