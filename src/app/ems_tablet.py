@@ -376,7 +376,10 @@ def gas_water(conn, tz, cfg=None):
     zelfde = g_start + (nu - v_start)
     uit = {}
     for kolom, naam, factor in (("gas_m3", "gas", 1), ("water_m3", "water", 1000)):
-        laatste = conn.execute(f"SELECT MAX(ts) FROM metingen WHERE {kolom} IS NOT NULL").fetchone()[0]
+        # enkel de laatste 2 dagen doorzoeken: zonder meter las MAX(ts) anders elke minuut de hele tabel
+        r = conn.execute(f"SELECT ts FROM metingen WHERE ts>=? AND {kolom} IS NOT NULL ORDER BY ts DESC LIMIT 1",
+                         (ec.iso(nu - timedelta(days=2)),)).fetchone()
+        laatste = r[0] if r else None
         if not laatste or (nu - ec.parse_iso(laatste)).total_seconds() > 2 * 86400:
             continue                     # geen (werkende) meter: geen tegel
         w_start, _ = ec.dag_grenzen_utc(vandaag - timedelta(days=6), tz)

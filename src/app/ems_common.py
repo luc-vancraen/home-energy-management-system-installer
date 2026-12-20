@@ -457,6 +457,13 @@ def iso(dt):
 
 
 def parse_iso(s):
+    # Snel pad voor het vaste formaat YYYY-MM-DDTHH:MM:SSZ (strptime is op een Raspberry Pi Zero erg traag en wordt
+    # voor elke meting opgeroepen); al het andere gaat langs strptime, met dezelfde fouten als vroeger.
+    if len(s) == 20 and s[4] == "-" and s[7] == "-" and s[10] == "T" and s[13] == ":" and s[16] == ":" \
+            and s[19] == "Z" and s[:4].isdigit() and s[5:7].isdigit() and s[8:10].isdigit() \
+            and s[11:13].isdigit() and s[14:16].isdigit() and s[17:19].isdigit():
+        return datetime(int(s[:4]), int(s[5:7]), int(s[8:10]), int(s[11:13]), int(s[14:16]), int(s[17:19]),
+                        tzinfo=timezone.utc)
     return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
 
 
@@ -607,6 +614,86 @@ def vorige_stand(db, kolommen, start):
     return None
 
 
+def _hele_uren(tz, van, tot):
+    """Verschilt de tijdzone een geheel aantal uren van UTC (bv. België)? Dan valt elk UTC-uur in één lokaal uur."""
+    return all(t.astimezone(tz).utcoffset().total_seconds() % 3600 == 0 for t in (van, tot))
+
+
+# Afgelopen uren veranderen niet meer: hun samenvatting blijft in het geheugen van het proces (per databank en kolom),
+# zodat de tablet (elke minuut) en de startpagina enkel het lopende stuk opnieuw lezen.
+_UUR_CACHE = {}
+_CACHE_MARGE = timedelta(hours=1)        # het vorige uur nog niet bewaren: een late meting kan er nog bij komen
+
+
+def _uur(t):
+    return t.replace(minute=0, second=0, microsecond=0)
+
+
+def _uren_lezen(db, kolom, van_iso, tot_iso, max_stap):
+    """{uur 'YYYY-MM-DDTHH': [(ts, waarde), ...]} tussen van en tot: per uur eerste en laatste meting, of alle
+    metingen van dat uur als de teller er niet netjes oploopt."""
+    uren = db.execute(
+        f"SELECT substr(g.t0, 1, 13), g.t0, a.{kolom}, g.t1, b.{kolom}, g.mn, g.mx FROM "
+        f"(SELECT MIN(ts) AS t0, MAX(ts) AS t1, MIN({kolom}) AS mn, MAX({kolom}) AS mx FROM metingen "
+        f" WHERE ts>=? AND ts<? AND {kolom} IS NOT NULL GROUP BY substr(ts, 1, 13)) AS g "
+        "JOIN metingen AS a ON a.ts = g.t0 JOIN metingen AS b ON b.ts = g.t1 ORDER BY g.t0",
+        (van_iso, tot_iso)).fetchall()
+    uit = {}
+    for h, t0, v0, t1, v1, mn, mx in uren:
+        if v0 == mn and v1 == mx and v1 - v0 < max_stap:
+            uit[h] = [(t0, v0)] if t1 == t0 else [(t0, v0), (t1, v1)]
+        else:
+            uit[h] = db.execute(f"SELECT ts, {kolom} FROM metingen WHERE ts>=? AND ts<=? AND {kolom} IS NOT NULL "
+                                "ORDER BY ts", (t0, t1)).fetchall()
+    return uit
+
+
+def _uren_met_cache(db, kolom, van, tot, max_stap):
+    """Zoals _uren_lezen, met afgelopen uren uit _UUR_CACHE. `van` moet op een heel uur vallen."""
+    try:
+        pad = db.execute("PRAGMA database_list").fetchone()[2] or ""
+    except Exception:
+        pad = ""
+    grens = _uur(utc_nu() - _CACHE_MARGE)
+    c_tot = min(_uur(tot), grens)
+    if not pad or c_tot <= van:
+        return _uren_lezen(db, kolom, iso(van), iso(tot), max_stap)
+    c = _UUR_CACHE.get((pad, kolom, max_stap))
+    if c is None or c_tot < c["van"] or van > c["tot"]:
+        c = {"van": van, "tot": van, "uren": {}}         # geen aansluitend stuk: opnieuw beginnen
+        _UUR_CACHE[(pad, kolom, max_stap)] = c
+    if van < c["van"]:
+        c["uren"].update(_uren_lezen(db, kolom, iso(van), iso(c["van"]), max_stap))
+        c["van"] = van
+    if c_tot > c["tot"]:
+        c["uren"].update(_uren_lezen(db, kolom, iso(c["tot"]), iso(c_tot), max_stap))
+        c["tot"] = c_tot
+    v_h, c_h = iso(van)[:13], iso(c_tot)[:13]
+    uit = {h: r for h, r in c["uren"].items() if v_h <= h < c_h}
+    if tot > c_tot:
+        uit.update(_uren_lezen(db, kolom, iso(c_tot), iso(tot), max_stap))
+    return uit
+
+
+def _rijen_samengevat(db, kolom, van, tot, max_stap):
+    """Dezelfde metingen als 'alle rijen tussen van-MAX_GAT_START en tot', maar per UTC-uur enkel de eerste en de
+    laatste, als de teller dat uur gewoon oploopt (eerste = laagste, laatste = hoogste, minder dan max_stap). Het
+    verbruik, de dekking en 'sinds' blijven zo gelijk, met een fractie van de rijen: belangrijk op trage computers
+    (Raspberry Pi Zero), want bij een meting om de 10 s zijn 30 dagen ruim 250.000 rijen. Loopt de teller in een uur
+    niet netjes op (terugval, sprong), dan komen alle rijen van dat uur mee en telt verbruik() ze zoals vroeger.
+    Vóór `van` is enkel de laatste meting nodig (beginstand van de eerste stap)."""
+    voor = db.execute(f"SELECT ts, {kolom} FROM metingen WHERE ts>=? AND ts<? AND {kolom} IS NOT NULL "
+                      "ORDER BY ts DESC LIMIT 1", (iso(van - MAX_GAT_START), iso(van))).fetchone()
+    if van == _uur(van):
+        uren = _uren_met_cache(db, kolom, van, tot, max_stap)
+    else:
+        uren = _uren_lezen(db, kolom, iso(van), iso(tot), max_stap)
+    uit = [voor] if voor else []
+    for h in sorted(uren):
+        uit.extend(uren[h])
+    return uit
+
+
 def verbruik(db, kolom, van, tot, tz, max_stap=50.0, nu=None):
     """Verbruik van een teller (gas_m3, water_m3, ...) tussen `van` en `tot` (UTC), uit opeenvolgende metingen.
 
@@ -617,8 +704,11 @@ def verbruik(db, kolom, van, tot, tz, max_stap=50.0, nu=None):
     -> {"dag": {date: m3}, "uur": {datetime lokaal uur: m3}, "onverdeeld": {date: m3},
         "dekking": {date: 0..1}, "sinds": {date: "HH:MM"}}"""
     nu = nu or utc_nu()
-    rows = db.execute(f"SELECT ts, {kolom} FROM metingen WHERE ts>=? AND ts<? AND {kolom} IS NOT NULL ORDER BY ts",
-                      (iso(van - MAX_GAT_START), iso(tot))).fetchall()
+    if _hele_uren(tz, van, tot):
+        rows = _rijen_samengevat(db, kolom, van, tot, max_stap)
+    else:
+        rows = db.execute(f"SELECT ts, {kolom} FROM metingen WHERE ts>=? AND ts<? AND {kolom} IS NOT NULL ORDER BY ts",
+                          (iso(van - MAX_GAT_START), iso(tot))).fetchall()
     uit = {"dag": {}, "uur": {}, "onverdeeld": {}, "dekking": {}, "sinds": {}}
     gedekt = {}
     vorige = None

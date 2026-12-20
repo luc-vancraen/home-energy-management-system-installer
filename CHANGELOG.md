@@ -1,5 +1,19 @@
 # Wijzigingen
 
+## 1.4.7 (20 december 2026)
+
+- **Veel sneller op trage computers zoals een Raspberry Pi Zero.** Sinds 1.4.3 (gas en water met grafieken) las de
+  startpagina bij elke weergave alle metingen van de afgelopen maand (bij een meting om de 10 s ruim 250.000 per
+  meter) en rekende ze één voor één om; de tablet deed dat elke minuut. Op een Pi Zero duurde een pagina daardoor
+  minuten en bleef de enige processorkern bezet. Nu vat de databank de metingen eerst per uur samen, en afgelopen
+  uren blijven in het geheugen. Gemeten op een snelle pc met een echte databank: startpagina van 6,9 s naar 0,14 s,
+  tablet van 4,9 s naar 0,2 s. De uitkomst is dezelfde (getest tegen de oude berekening, ook met gaten, meterfouten
+  en de klokwissel).
+- Kijken of er een gas- of watermeter is, doorzoekt enkel nog de getoonde periode. Zonder watermeter las dat
+  vroeger bij elke weergave de hele tabel.
+- Tijdstippen uit de databank worden sneller ingelezen (ook goed voor het dagrapport en de vermogensgrafiek).
+- Na het starten rekent het dashboard gas en water al eens uit op de achtergrond, zodat ook de eerste pagina snel is.
+
 ## 1.4.6 (17 december 2026)
 
 - **Mail bij een meetstop**: krijgt het meetsysteem een tijd geen metingen meer van de meter (netwerk weg, dongle uit,

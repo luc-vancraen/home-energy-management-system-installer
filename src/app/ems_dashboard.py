@@ -198,8 +198,9 @@ def gas_water_sectie(conn, datum):
     h, grafieken = [], []
     for kolom, naam, eenheid, factor, kost in (("gas_m3", "Gas", "m³", 1, ems_kosten.kosten_gas),
                                                ("water_m3", "Water", "liter", 1000, ems_kosten.kosten_water)):
-        heeft = conn.execute(f"SELECT 1 FROM metingen WHERE {kolom} IS NOT NULL AND ts<? LIMIT 1",
-                             (ec.iso(tot),)).fetchone()
+        # enkel binnen de getoonde periode zoeken: zonder meter doorliep dit anders de hele tabel
+        heeft = conn.execute(f"SELECT 1 FROM metingen WHERE ts>=? AND ts<? AND {kolom} IS NOT NULL LIMIT 1",
+                             (ec.iso(van - ec.MAX_GAT_START), ec.iso(tot))).fetchone()
         if not heeft:
             continue
         v = ec.verbruik(conn, kolom, van, tot, TZ, nu=nu)
@@ -767,6 +768,19 @@ class Handler(BaseHTTPRequestHandler):
         sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
 
 
+def _cache_opwarmen():
+    """Gas en water van de afgelopen maand al eens uitrekenen na het starten (op de achtergrond): zo staan de
+    afgelopen uren in het geheugen voor de eerste bezoeker komt. Op een Raspberry Pi Zero scheelt dat veel."""
+    try:
+        conn = db()
+        try:
+            gas_water_sectie(conn, ec.utc_nu().astimezone(TZ).date())
+        finally:
+            conn.close()
+    except Exception as e:                                   # nooit het dashboard laten vallen
+        print(f"waarschuwing: opwarmen gas/water mislukt: {e}", file=sys.stderr)
+
+
 def main():
     global CFG_PAD
     try:
@@ -785,6 +799,7 @@ def main():
     bind = ec.cfg_str(CFG, "dashboard", "bind", "0.0.0.0")
     server = ThreadingHTTPServer((bind, poort), Handler)
     print(f"ems_dashboard luistert op http://{bind}:{poort} (tijdzone {TZ})")
+    threading.Thread(target=_cache_opwarmen, daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
