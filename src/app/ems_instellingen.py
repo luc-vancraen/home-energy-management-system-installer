@@ -267,7 +267,10 @@ def schema(cfg):
               "toon": ["aan", True]},
              {"id": "wachtwoord", "type": "geheim", "label": "Wachtwoord van de mailbox", "toon": ["aan", True],
               "hulp": "Bij Gmail: een app-wachtwoord (Google-account → Beveiliging → App-wachtwoorden; "
-                      "tweestapsverificatie moet aan staan), niet je gewone wachtwoord. Komt alleen in .env."},
+                      "tweestapsverificatie moet aan staan), niet je gewone wachtwoord. "
+                      "Bij een Apple-mailbox (@icloud.com of @me.com): vraag bij Apple een app-specifiek "
+                      "wachtwoord aan (account.apple.com → Inloggen en beveiliging → App-specifieke wachtwoorden); "
+                      "mailserver smtp.mail.me.com, poort 587. Komt alleen in .env."},
              {"id": "naar", "type": "tekst", "label": "Rapport sturen naar", "toon": ["aan", True],
               "plaats": "naam@voorbeeld.be"},
              {"id": "van", "type": "tekst", "label": "Afzender (leeg = gebruikersnaam)", "toon": ["aan", True]},
@@ -1001,7 +1004,8 @@ def mailtest(cfg, cfgpad):
                       "voortaan elke ochtend het dagrapport.")
     except smtplib.SMTPAuthenticationError:
         return {"ok": False, "fout": "De mailserver weigert het wachtwoord. Bij Gmail: gebruik een app-wachtwoord, "
-                                     "niet je gewone wachtwoord."}
+                                     "niet je gewone wachtwoord. Bij @icloud.com of @me.com: gebruik een "
+                                     "app-specifiek wachtwoord van Apple."}
     except Exception as e:
         return {"ok": False, "fout": f"Versturen mislukt: {e}"}
     return {"ok": True, "bericht": f"✓ Testmail verstuurd naar {naar}. Niets ontvangen? Kijk ook bij spam."}

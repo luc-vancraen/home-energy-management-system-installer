@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## 1.5.2 (21 december 2026)
+
+- Instellingen, onderdeel Mail: uitleg voor een Apple-mailbox (@icloud.com of @me.com). Daar heb je een
+  **app-specifiek wachtwoord** van Apple nodig (account.apple.com → Inloggen en beveiliging → App-specifieke
+  wachtwoorden); mailserver smtp.mail.me.com, poort 587. Ook de foutmelding bij een geweigerd wachtwoord vermeldt dit.
+
 ## 1.5.1 (20 december 2026)
 
 - Tweede meter: bij het aanzetten vraagt Instellingen nu een naam voor **beide** meters (verplicht en verschillend),
