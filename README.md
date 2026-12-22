@@ -18,7 +18,7 @@ Het systeem **meet en rapporteert alleen**: het schrijft nooit naar een toestel.
 - **Dashboard** in de browser: live vermogen, kwartierbudget, maandpiek, dagtotalen, grafieken, CSV-export.
 - **Kosten zoals op je factuur**: vast, dag/nacht, variabel, dynamisch of blok + variabel; netkosten, heffingen,
   capaciteitstarief (gemiddelde van 12 maandpieken), vaste kosten en btw.
-- **Netkosten per gemeente** (Vlaanderen): kies je gemeente en het systeem vult de officiële Fluvius-tarieven 2026
+- **Netkosten per gemeente** (Vlaanderen): kies je gemeente en het systeem vult de officiële Fluvius-tarieven
   in, plus de federale heffingen. Groenestroom- en WKK-certificaten krijgen een gangbare waarde die je met je
   tariefkaart vergelijkt.
 - **Dagrapport** elke ochtend, optioneel per mail. Ook een **mail als er een tijd niet gemeten wordt** (netwerk of meter weg, pc uit) en zodra het weer lukt.
@@ -172,8 +172,8 @@ Staat je probleem er niet bij? Open een
 
 ## Goed om te weten
 
-- De **Fluvius-tarieven** gelden voor 2026. Elk jaar komt er een nieuwe versie met de nieuwe tarieven; het
-  dashboard waarschuwt als ze verlopen zijn.
+- **Nieuwe tarieven** (Fluvius, federale heffingen, en bij sommige leveranciers de groenestroom- en WKK-bijdrage) zoekt
+  het systeem zelf. Je ziet oud en nieuw naast elkaar en bevestigt met één klik; de prijs van je contract pas je zelf aan.
 - Brussel, Wallonië en Nederland: de netkosten vul je zelf in vanaf je factuur.
 - Het programma is Nederlandstalig.
 - Vragen of fouten: open een [issue](https://github.com/luc-vancraen/home-energy-management-system-installer/issues).
@@ -209,7 +209,7 @@ never controls a device, and runs fully local.
 
 Download `hems-systeem-install.sh` from the latest release and run `bash hems-systeem-install.sh`: on a desktop
 it uses windows (zenity), on a server menus (whiptail). Then open the Settings page to find your meter and enter your
-contract and municipality. The user interface is in Dutch; grid tariffs are built in for Flanders (Fluvius 2026).
+contract and municipality. The user interface is in Dutch; grid tariffs are built in for Flanders (Fluvius 2026 and 2027, later years are looked up automatically).
 
 **Step by step on a fresh Debian (with desktop)**
 

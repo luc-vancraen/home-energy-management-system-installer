@@ -42,6 +42,8 @@ minimum_piek_kw = 2.5
 # Eenvoudigst: invullen in het dashboard (Instellingen -> Contract en tarief).
 # soort: enkel | dagnacht | variabel | dynamisch | blok   (blok = vast blok kWh/jaar + daarboven variabel)
 # bedragen: excl | incl  (btw); teruglevering is altijd zonder btw. Prijzen in EUR per kWh.
+# leverancier_id: energyvision, eneco, mega, ebem, ecopower, engie, luminus, ... (lijst in app/ems_tarieven.py)
+leverancier_id =
 soort = enkel
 bedragen = excl
 dag_eur_kwh = 0.00
@@ -77,6 +79,12 @@ capaciteit_eur_kw_jaar = 0
 databeheer_eur_jaar = 0
 vast_eur_jaar = 0
 btw_procent = 6
+# Bevestigde nieuwe tarieven komen in een eigen sectie met de ingangsdatum, bv. [tarief_20270101], altijd excl. btw.
+# De waarden hierboven blijven gelden voor de dagen daarvoor.
+
+[tariefcontrole]
+# Elke ochtend nieuwe nettarieven, heffingen en de tariefkaart van je leverancier zoeken (enkel melden: je bevestigt zelf)
+automatisch = ja
 
 [provider]
 # Optioneel: API voor de day-ahead-marktprijzen.

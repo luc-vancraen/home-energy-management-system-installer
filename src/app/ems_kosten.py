@@ -26,6 +26,7 @@ import calendar
 from datetime import datetime, timedelta, timezone
 
 import ems_common as ec
+import ems_tarieven
 
 # Verdeling van 1.000 kWh over de maanden volgens het Synergrid SPP-profiel 2026 (zonneprofiel).
 # Bevestigd met echte facturen van een blokcontract. Voor andere jaren
@@ -36,8 +37,8 @@ SPP_2026 = [20.23, 43.70, 86.60, 117.62, 142.34, 141.99, 137.67, 118.65, 89.34, 
 # nagekeken met echte facturen. Andere netbeheerders en leveranciers verschillen: altijd
 # vergelijken met je eigen factuur.
 VOORBEELD_NET = {
-    "distributie": 5.22864, "groenestroom": 1.074, "wkk": 0.392, "energiebijdrage": 0.19261,
-    "accijns": 4.748, "capaciteit": 54.20, "databeheer": 17.85, "abonnement": 47.17, "btw": 6,
+    "distributie": 5.22864, "groenestroom": 1.074, "wkk": 0.392, "energiebijdrage": 0,
+    "accijns": 4.22, "capaciteit": 54.20, "databeheer": 17.85, "abonnement": 47.17, "btw": 6,
 }
 
 SOORTEN = ("enkel", "dagnacht", "variabel", "dynamisch", "blok")
@@ -45,7 +46,9 @@ SOORTEN = ("enkel", "dagnacht", "variabel", "dynamisch", "blok")
 
 # ---------- contract uit de config ----------
 
-def contract(cfg):
+def contract(cfg, datum=None):
+    """Het contract; netkosten en heffingen zoals ze op `datum` gelden (standaard vandaag)."""
+    net = ems_tarieven.geldig(cfg, datum or ec.utc_nu().astimezone(ec.tijdzone(cfg)).date())
     f = lambda k, d=0.0: ec.cfg_float(cfg, "tarief", k, d)
     dag = f("dag_eur_kwh")
     nacht = f("nacht_eur_kwh", dag)
@@ -69,10 +72,11 @@ def contract(cfg):
         "inj_vast": f("injectie_eur_kwh"),
         "inj_factor": f("injectie_factor", 1.0), "inj_toeslag": f("injectie_toeslag_eur_mwh"),
         "inj_min": ec.cfg_str(cfg, "tarief", "injectie_min_eur_kwh", ""),
-        "net_kwh": sum(f(k) for k in ("distributie_eur_kwh", "groenestroom_eur_kwh", "wkk_eur_kwh",
-                                      "energiebijdrage_eur_kwh", "accijns_eur_kwh")) / deel,
-        "capaciteit": f("capaciteit_eur_kw_jaar") / deel,
-        "vast_jaar": (f("databeheer_eur_jaar") + f("vast_eur_jaar")) / deel,
+        "net": net,
+        "net_kwh": sum(net[k] for k in ("distributie_eur_kwh", "groenestroom_eur_kwh", "wkk_eur_kwh",
+                                        "energiebijdrage_eur_kwh", "accijns_eur_kwh")),
+        "capaciteit": net["capaciteit_eur_kw_jaar"],
+        "vast_jaar": net["databeheer_eur_jaar"] + f("vast_eur_jaar") / deel,
         "min_piek_kw": ec.cfg_float(cfg, "installatie", "minimum_piek_kw", 2.5),
     }
     try:
@@ -220,7 +224,7 @@ def gemiddelde_piek_kw(db, datum, tz, c):
 
 def kosten_dag(db, datum, tz, cfg):
     """Kosten van een lokale kalenderdag, met regels zoals op een factuur."""
-    c = contract(cfg)
+    c = contract(cfg, datum)
     start, einde = ec.dag_grenzen_utc(datum, tz)
     rows = db.execute("SELECT ts, import_kwh, export_kwh FROM metingen WHERE ts>=? AND ts<? ORDER BY ts",
                       (ec.iso(start), ec.iso(einde))).fetchall()

@@ -421,7 +421,11 @@ def _bekend(cfg, db_pad):
             pass
     soort = f("tarief", "soort")
     if soort:
+        et = __import__("ems_tarieven")
+        naam = et.LEVERANCIERS.get(et.leverancier(cfg), {}).get("naam", "")
         lev = f("tarief", "leverancier")
+        if naam and not lev.lower().startswith(naam.lower()):
+            lev = f"{naam}, {lev}" if lev else naam
         rij.append("Contract: " + {"enkel": "vaste prijs", "dagnacht": "dag/nacht", "variabel": "variabel (maandindex)",
                                    "dynamisch": "dynamisch (marktprijs per kwartier/uur)",
                                    "blok": "vast blok kWh + daarboven variabel"}.get(soort, soort)
@@ -455,7 +459,12 @@ def _getal(x, dec=4):
 
 def _contract_details(cfg):
     """De bedragen van het contract zoals ingevuld op de pagina Instellingen (geen geheimen)."""
+    et = __import__("ems_tarieven")
+    geldig = et.geldig(cfg, ec.utc_nu().astimezone(ec.tijdzone(cfg)).date()) if et.periodes(cfg) else {}
+
     def g(k):
+        if k in geldig:                        # er is een nieuwer tarief bevestigd: toon wat vandaag geldt
+            return geldig[k] * et._deel(cfg)
         v = ec.cfg_str(cfg, "tarief", k)
         try:
             return float(v.replace(",", ".")) if v != "" else None

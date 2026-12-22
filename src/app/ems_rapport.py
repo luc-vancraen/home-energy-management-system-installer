@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 import ems_common as ec
 import ems_kosten
+import ems_tarieven
 
 
 def beoordeel(totalen, kwartieren, spanning_min, budget_w, verwacht, interval):
@@ -95,6 +96,12 @@ def maak_rapport(cfgpad, datum, backup_melding=None, nr=1):
                  f"(min {ec.komma(prijzen[2]*100,2)}, max {ec.komma(prijzen[3]*100,2)}), kale marktprijs zonder netkosten en heffingen.</p>")
     h.append("<h2>Grafiek</h2>")
     h.append(ec.svg_grafiek(punten, f"Vermogen op {datum_nl}", tz=tz, van=start, tot=einde) if punten else "<p>Geen metingen.</p>")
+    if ems_tarieven.voorstellen(cfg, ec.utc_nu().astimezone(tz).date()):
+        h.append("<p><strong>Nieuwe tarieven gevonden.</strong> Bekijk en bevestig ze op het dashboard: Instellingen, "
+                 "Contract en tarief. Tot dan rekent het systeem met de vorige.</p>")
+    elif ems_tarieven.herinnering(cfg, ec.utc_nu().astimezone(tz).date()):
+        h.append("<p><strong>Nieuw jaar, nieuwe tarieven.</strong> Kijk je tariefkaart na: op het dashboard bij "
+                 "Instellingen, Contract en tarief staat wat je moet vergelijken.</p>")
     if backup_melding:
         fout = "LET OP" in backup_melding or backup_melding.startswith("back-up mislukt")
         h.append(f"<p class='{'fout' if fout else 'ok'}'>Back-up van de metingen: {html.escape(backup_melding)}.</p>")
@@ -140,6 +147,12 @@ def main():
     else:
         datum = (ec.utc_nu().astimezone(tz) - timedelta(days=1)).date()
     fout = 0
+    if not args.datum and not ec.demo_actief(cfg):
+        try:
+            for r in ems_tarieven.dagelijks(args.config, ec.utc_nu().astimezone(tz).date()):
+                print(r)
+        except Exception as e:                 # het rapport mag hier nooit op vastlopen
+            print(f"zoeken naar nieuwe tarieven mislukt: {e}", file=sys.stderr)
     for nr in ec.meter_nrs(cfg):               # bij twee meters: een rapport, back-up en mail per meter
         naam = f" ({ec.meter_naam(cfg, nr)})" if nr > 1 or ec.meter2_aan(cfg) else ""
         try:

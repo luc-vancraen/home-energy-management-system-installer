@@ -44,6 +44,15 @@ def _ng():
     return ems_netgebieden
 
 
+def _et():
+    import ems_tarieven
+    return ems_tarieven
+
+
+def _vandaag(cfg):
+    return ec.utc_nu().astimezone(ec.tijdzone(cfg)).date()
+
+
 def _uren():
     return [[str(u), f"{u:02d}:00"] for u in range(24)]
 
@@ -105,8 +114,18 @@ def schema(cfg):
                   "<b>factuur</b>. Hoe vollediger, hoe beter de kosten met je factuur overeenkomen. Twijfel je over "
                   "een veld: laat het voorlopig leeg en vergelijk na een maand met je factuur.",
          "velden": [
-             {"id": "leverancier", "type": "tekst", "label": "Leverancier en naam van het contract (ter info)",
-              "plaats": "bv. EnergyVision, Goedkope stroom 1.000 kWh vast"},
+             {"id": "leverancier_id", "type": "keuze", "label": "Leverancier",
+              "opties": [["", "— kies je leverancier —"]] + [[k, v["naam"]] for k, v in _et().LEVERANCIERS.items()],
+              "hulp": "Hiermee kijkt het systeem elk jaar of je groenestroom- en WKK-bijdrage nog klopt. Dat gaat "
+                      "automatisch bij " + ", ".join(v["naam"] for k, v in _et().LEVERANCIERS.items()
+                                                     if _et().automatisch(k)) + "; bij de andere leveranciers "
+                      "krijg je rond nieuwjaar een herinnering met de link naar de tariefkaarten."},
+             {"id": "leverancier", "type": "tekst", "label": "Naam van het contract (ter info)",
+              "plaats": "bv. 1 jaar vast"},
+             {"id": "automatisch", "type": "vink", "label": "Zelf nieuwe tarieven zoeken en melden",
+              "hulp": "Elke ochtend, met het dagrapport: de nettarieven van Fluvius (Vlaanderen), de federale heffingen "
+                      "en de tariefkaart van je leverancier. Je ziet eerst oud en nieuw naast elkaar; er verandert "
+                      "niets tot jij het bevestigt."},
              {"id": "k_energie", "type": "kop", "label": "1. Energie (van je leverancier)"},
              {"id": "soort", "type": "keuze", "label": "Soort contract",
               "opties": [["enkel", "Vaste prijs, één tarief"],
@@ -161,7 +180,7 @@ def schema(cfg):
               "toon": ["inj_soort", ["formule", "dynamisch"]], "plaats": "bv. 1", "leeg_mag": True},
              {"id": "k_net", "type": "kop", "label": "3. Netkosten, heffingen en vaste kosten",
               "hulp": "De netkosten hangen af van waar je woont. In Vlaanderen vult het systeem ze zelf in zodra je je "
-                      "gemeente kiest (officiële tarieven 2026 van Fluvius). De heffingen en de vaste vergoeding "
+                      "gemeente kiest (officiële tarieven van Fluvius). De heffingen en de vaste vergoeding "
                       "staan op je factuur of tariefkaart."},
              {"id": "land", "type": "keuze", "label": "Land",
               "opties": [["BE", "België"], ["NL", "Nederland"], ["ander", "Ander land"]]},
@@ -420,6 +439,19 @@ def _naam_ok(naam, wat):
     return naam
 
 
+# veld op de pagina -> (sleutel in de config, factor)
+_NET_VELDEN = {"distributie": ("distributie_eur_kwh", 100), "groenestroom": ("groenestroom_eur_kwh", 100),
+               "wkk": ("wkk_eur_kwh", 100), "energiebijdrage": ("energiebijdrage_eur_kwh", 100),
+               "accijns": ("accijns_eur_kwh", 100), "capaciteit": ("capaciteit_eur_kw_jaar", 1),
+               "databeheer": ("databeheer_eur_jaar", 1)}
+
+
+def _net_waarden(cfg):
+    """De netkosten en heffingen die vandaag gelden, in de eenheid en met of zonder btw zoals op de pagina."""
+    g, deel = _et().geldig(cfg, _vandaag(cfg)), _et()._deel(cfg)
+    return {v: _getal_tekst(round(g[k] * f * deel, 6)) if g[k] else "" for v, (k, f) in _NET_VELDEN.items()}
+
+
 def _tarief_waarden(cfg):
     import ems_kosten
     c = ems_kosten.contract(cfg)
@@ -432,7 +464,8 @@ def _tarief_waarden(cfg):
     except ValueError:
         inj_min = ""
     return {
-        "leverancier": ec.cfg_str(cfg, "tarief", "leverancier"), "soort": c["soort"],
+        "leverancier": ec.cfg_str(cfg, "tarief", "leverancier"), "leverancier_id": _et().leverancier(cfg),
+        "automatisch": ec.cfg_bool(cfg, "tariefcontrole", "automatisch", True), "soort": c["soort"],
         "bedragen": "incl" if c["incl"] else "excl",
         "dag": cent("dag_eur_kwh"), "nacht": cent("nacht_eur_kwh"),
         "dag_start": str(c["dag_start"]), "dag_einde": str(c["dag_einde"]), "weekend": c["weekend_nacht"],
@@ -444,9 +477,7 @@ def _tarief_waarden(cfg):
         "injectie": _getal_tekst(rauw("injectie_eur_kwh") * 100),
         "inj_factor": _getal_tekst(rauw("injectie_factor", 1.0)), "inj_toeslag": _getal_tekst(rauw("injectie_toeslag_eur_mwh")),
         "inj_min": inj_min,
-        "distributie": cent("distributie_eur_kwh"), "groenestroom": cent("groenestroom_eur_kwh"),
-        "wkk": cent("wkk_eur_kwh"), "energiebijdrage": cent("energiebijdrage_eur_kwh"), "accijns": cent("accijns_eur_kwh"),
-        "capaciteit": leeg("capaciteit_eur_kw_jaar"), "databeheer": leeg("databeheer_eur_jaar"), "vast": leeg("vast_eur_jaar"),
+        **_net_waarden(cfg), "vast": leeg("vast_eur_jaar"),
         "btw": _getal_tekst(c["btw"]),
         "land": ec.cfg_str(cfg, "tarief", "land", "BE"), "gewest": ec.cfg_str(cfg, "tarief", "gewest", "VL"),
         "gemeente": ec.cfg_str(cfg, "tarief", "gemeente"), "netgebied": ec.cfg_str(cfg, "tarief", "netgebied"),
@@ -527,9 +558,12 @@ def overzicht(cfg, cfgpad, db_pad):
         zet("tarief", "let", "Nog niet ingevuld: de kosten kloppen niet")
     elif ems_kosten.heeft_marktprijzen_nodig(c) and not ec.cfg_str(cfg, "provider", "api_url"):
         zet("tarief", "let", "Je contract heeft marktprijzen nodig: zet ze aan bij Marktprijzen")
-    elif ec.cfg_str(cfg, "tarief", "netgebied") and ec.utc_nu().astimezone(tz).date().isoformat() > _ng().GELDIG_TOT:
-        zet("tarief", "let", f"De nettarieven gelden tot {_ng().GELDIG_TOT[8:]}/{_ng().GELDIG_TOT[5:7]}/{_ng().GELDIG_TOT[:4]}: "
-                             "vul de nieuwe in of werk het systeem bij")
+    elif _et().voorstellen(cfg, _vandaag(cfg)):
+        zet("tarief", "let", "Nieuwe tarieven gevonden: bekijk en bevestig ze")
+    elif _et().onbekend_jaar(cfg, _vandaag(cfg)):
+        zet("tarief", "let", f"De nettarieven van {_vandaag(cfg).year} zijn nog niet gevonden: vul ze in of werk het systeem bij")
+    elif _et().herinnering(cfg, _vandaag(cfg)):
+        zet("tarief", "let", "Nieuw jaar: kijk je tariefkaart na")
     elif not c["net_kwh"]:
         zet("tarief", "let", f"{namen[c['soort']]}; netkosten en heffingen nog niet ingevuld")
     else:
@@ -601,6 +635,57 @@ def _keuze(w, sleutel, toegelaten, naam):
 
 def _eur(x):
     return f"{x:.7f}".rstrip("0").rstrip(".") or "0"
+
+
+def _bewaar_per_periode(z, cfg, btw_f, netgebied):
+    """Is er al een bevestigd nieuw tarief van kracht, dan gelden wijzigingen op de pagina vanaf dat tarief en blijft
+    [tarief] (de waarden van daarvoor) staan, zodat de kosten van vroegere dagen niet veranderen."""
+    et, vandaag = _et(), _vandaag(cfg)
+    periodes = et.periodes(cfg)
+    actief = [d for d, _ in periodes if d <= vandaag]
+    if actief:
+        nu, oud = et.geldig(cfg, vandaag), et.basis(cfg)
+        for k in et.SLEUTELS:
+            nieuw = float(z[("tarief", k)]) / btw_f
+            if abs(nieuw - nu[k]) > max(1e-6, 1e-5 * abs(nu[k])):
+                z[(et.sectie(actief[-1]), k)] = _eur(nieuw)
+            z[("tarief", k)] = _eur(oud[k] * btw_f)
+    if netgebied and netgebied != ec.cfg_str(cfg, "tarief", "netgebied"):    # verhuisd: ook wat al klaarstaat aanpassen
+        for d, w in periodes:
+            t = et.nettarieven(d.year)
+            if d > vandaag and "distributie_eur_kwh" in w and t:
+                z.update({(et.sectie(d), k): _eur(t[netgebied][k]) for k in et.NET})
+                z[(et.sectie(d), "bron_net")] = f"officiële tarieven {d.year} van {_ng().NETGEBIEDEN[netgebied]['naam']}"
+
+
+def tariefkeuze(actie, data, cfgpad):
+    """Knoppen in het blok 'Nieuwe tarieven'. Geeft ok/bericht; de bedragen komen nooit uit de browser."""
+    et = _et()
+    cfg = ec.laad_config(cfgpad)
+    vandaag = _vandaag(cfg)
+    ids = data.get("ids")
+    ids = [str(i) for i in ids] if isinstance(ids, list) else []
+    if actie == "zoek" and not ec.cfg_bool(cfg, "tariefcontrole", "automatisch", True):
+        return {"ok": False, "fout": "Zet eerst 'Zelf nieuwe tarieven zoeken en melden' aan (hieronder) en sla op."}
+    if actie == "zoek":
+        r = et.dagelijks(cfgpad, vandaag, altijd=True)
+        n = len(et.voorstellen(cfg, vandaag))
+        return {"ok": True, "bericht": "; ".join(r + [f"{n} nieuwe tarieven om te bevestigen" if n else
+                                                      "alles wat we vonden, is al ingevuld"]) + "."}
+    if actie == "nagekeken":
+        et.nagekeken(cfgpad, vandaag)
+        return {"ok": True, "bericht": "Genoteerd: je tariefkaart is nagekeken."}
+    n = (et.pas_toe if actie == "toepassen" else et.negeer)(cfgpad, ids, vandaag)
+    if not n:
+        return {"ok": False, "fout": "Dit voorstel bestaat niet meer. Herlaad de pagina."}
+    print(f"instellingen: tariefvoorstel {actie}: {' '.join(ids)}", flush=True)
+    return {"ok": True, "bericht": "Toegepast. Elke dag wordt gerekend met het tarief dat toen gold."
+            if actie == "toepassen" else "Dit voorstel wordt niet meer getoond."}
+
+
+def tariefblok(cfg):
+    v = _vandaag(cfg)
+    return {"voorstellen": _et().voorstellen(cfg, v), "herinnering": _et().herinnering(cfg, v)}
 
 
 def opslaan(sectie, w, cfg, cfgpad, db_pad):
@@ -676,11 +761,14 @@ def _opslaan(sectie, w, cfg, cfgpad, db_pad):
         inj_soort = _keuze(w, "inj_soort", ("vast", "formule", "dynamisch"), "Vergoeding voor teruglevering")
         lev = str(w.get("leverancier", "")).strip()
         if "%" in lev or "\n" in lev or re.search(r"\s[#;]", lev) or len(lev) > 100:
-            raise Fout("De naam van de leverancier mag geen %, # of ; bevatten (max. 100 tekens).")
+            raise Fout("De naam van het contract mag geen %, # of ; bevatten (max. 100 tekens).")
+        lev_id = _keuze(w, "leverancier_id", ("", *_et().LEVERANCIERS), "Leverancier")
 
         def opt(k, laag, hoog, naam):          # leeg = 0
             return _getal(w, k, laag, hoog, naam) if str(w.get(k, "")).strip() else 0.0
         z = {("tarief", "soort"): soort, ("tarief", "bedragen"): bedragen, ("tarief", "leverancier"): lev,
+             ("tarief", "leverancier_id"): lev_id,
+             ("tariefcontrole", "automatisch"): "ja" if w.get("automatisch", True) else "nee",
              ("tarief", "injectie_soort"): inj_soort,
              ("tarief", "btw_procent"): _eur(_getal(w, "btw", 0, 25, "Btw"))}
         if soort in ("enkel", "dagnacht"):
@@ -713,7 +801,7 @@ def _opslaan(sectie, w, cfg, cfgpad, db_pad):
         gewest = _keuze(w, "gewest", ("VL", "BR", "WA"), "Gewest") if land == "BE" else ""
         # Leeg gelaten federale heffingen (België) en certificaten (Vlaanderen) aanvullen met de standaardwaarden,
         # omgerekend naar incl. btw als de bedragen zo ingevoerd worden.
-        standaard = dict(_ng().HEFFINGEN_BE) if land == "BE" else {}
+        standaard = _ng().heffingen_op(_vandaag(cfg)) if land == "BE" else {}
         if gewest == "VL":
             standaard.update(_ng().CERTIFICATEN_VL)
         btw_f = 1 + _getal(w, "btw", 0, 25, "Btw") / 100 if bedragen == "incl" else 1.0
@@ -736,6 +824,7 @@ def _opslaan(sectie, w, cfg, cfgpad, db_pad):
         z[("tarief", "capaciteit_eur_kw_jaar")] = _eur(opt("capaciteit", 0, 1000, "Capaciteitstarief"))
         z[("tarief", "databeheer_eur_jaar")] = _eur(opt("databeheer", 0, 1000, "Databeheer"))
         z[("tarief", "vast_eur_jaar")] = _eur(opt("vast", 0, 5000, "Vaste vergoeding"))
+        _bewaar_per_periode(z, cfg, btw_f, netgebied)
         ec.zet_config(cfgpad, z)
         nieuw = ec.laad_config(cfgpad)
         c = ems_kosten.contract(nieuw)
@@ -1085,6 +1174,7 @@ function teken(){const c=$('inhoud');c.innerHTML='';
  const s=S[actief],w=D.waarden[actief];
  const p=maak('div',{class:'paneel'},maak('h2',{},s.icoon+' '+s.titel),s.intro?maak('p',{class:'intro',html:s.intro}):null);
  if(actief==='meter'||actief==='meter2')p.append(meterZoeker());
+ if(actief==='tarief')p.append(tariefBlok());
  for(const v of s.velden)p.append(veld(s,v,w));
  const kn=maak('div',{class:'knoppen'},
   maak('button',{type:'button',class:'hoofd',id:'bewaar',onclick:()=>bewaar(false)},'Opslaan'),
@@ -1127,6 +1217,25 @@ function fotoLijst(){const l=$('fotolijst');if(!l)return;l.innerHTML='';
  for(const[k,t]of FOTO_SOORTEN){if(!D.fotos[k])continue;
   l.append(maak('div',{style:'text-align:center;font-size:.85em'},maak('img',{src:'/tablet/foto/'+D.fotos[k],alt:t,style:'height:80px;border-radius:8px;display:block;margin-bottom:4px'}),t+' ',
    maak('button',{type:'button',onclick:async()=>{if(!confirm('Foto van "'+t+'" verwijderen?'))return;const r=await post('/instellingen/foto-weg',{soort:k});if(r.fotos)D.fotos=r.fotos;meld('fotomelding',r.ok,r.ok?r.bericht:r.fout);fotoLijst()}},'Verwijderen')))}}
+async function tariefActie(actie,ids){
+ if(gewijzigd.tarief)return meld('tb_uit',false,'Sla eerst je andere wijzigingen op deze pagina op.');
+ const kn=document.querySelectorAll('#tariefblok button');kn.forEach(b=>b.disabled=true);
+ if(actie==='zoek')meld('tb_uit',true,'Bezig met zoeken ...');
+ try{const j=await post('/instellingen/tarief-'+actie,{ids:ids||[]});
+  if(j.tariefblok){D.tariefblok=j.tariefblok;D.waarden.tarief=j.waarden_tarief;D.overzicht=j.overzicht;nav();teken()}
+  meld('tb_uit',j.ok,j.ok?j.bericht:j.fout)}catch(e){meld('tb_uit',false,String(e.message||e))}
+ finally{document.querySelectorAll('#tariefblok button').forEach(b=>b.disabled=false)}}
+function tariefBlok(){const t=D.tariefblok,b=maak('div',{class:'veld',id:'tariefblok'});
+ if(t.voorstellen.length){const k=maak('div',{class:'welkom'},maak('h3',{style:'margin-top:0'},'Nieuwe tarieven'),
+   maak('div',{class:'hulp'},'Dit vonden we. Alle bedragen zonder btw. Er verandert niets tot je bevestigt, en vroegere dagen blijven gerekend met het tarief van toen.'));
+  for(const v of t.voorstellen){const tb=maak('table',{},maak('tr',{},maak('th',{},'Vanaf '+v.vanaf_nl),maak('th',{},'Nu ingevuld'),maak('th',{},'Nieuw')));
+   for(const r of v.regels)tb.append(maak('tr',{},maak('td',{},r.naam),maak('td',{},r.oud+' '+r.eenheid),maak('td',{},maak('b',{},r.nieuw+' '+r.eenheid))));
+   k.append(tb,maak('div',{class:'hulp'},'Bron: '+v.bron+'. ',maak('a',{href:'#tarief',onclick:e=>{e.preventDefault();if(confirm('Dit voorstel niet toepassen en niet meer tonen?'))tariefActie('negeer',[v.id])}},'Niet toepassen')))}
+  k.append(maak('div',{class:'knoppen'},maak('button',{type:'button',class:'hoofd',id:'tb_toepassen',onclick:()=>tariefActie('toepassen',t.voorstellen.map(v=>v.id))},'Alles hierboven toepassen')));b.append(k)}
+ if(t.herinnering){const h=t.herinnering;b.append(maak('div',{class:'welkom'},maak('p',{style:'margin:0 0 8px'},h.tekst),
+   maak('div',{class:'knoppen'},h.pagina?maak('a',{class:'knop',href:h.pagina,target:'_blank',rel:'noopener'},'Website van '+h.naam+' openen'):null,
+    maak('button',{type:'button',onclick:()=>tariefActie('nagekeken')},'Ik heb het nagekeken'))))}
+ b.append(maak('button',{type:'button',onclick:()=>tariefActie('zoek')},'Zoek nu naar nieuwe tarieven'),maak('div',{class:'melding',id:'tb_uit'}));return b}
 async function fotoOp(){const f=$('foto_bestand').files[0];if(!f)return meld('fotomelding',false,'Kies eerst een foto.');
  const knop=$('fotoknop');knop.disabled=true;meld('fotomelding',true,'Bezig met verkleinen en opladen ...');
  try{const url=URL.createObjectURL(f);const img=new Image();await new Promise((ok,nok)=>{img.onload=ok;img.onerror=()=>nok(new Error('Dit bestand kan de browser niet als foto openen.'));img.src=url});
@@ -1150,7 +1259,7 @@ function vulNetgebied(k){const n=D.netgebieden[k];if(!n)return;
  const f=($('v_bedragen').value==='incl')?(1+Number(String($('v_btw').value||'6').replace(',','.'))/100):1;
  const t=(x,d)=>komma(x*f,d).replace(/0+$/,'').replace(/,$/,'');
  zet('distributie',t(n.distributie_eur_kwh*100,5));zet('capaciteit',t(n.capaciteit_eur_kw_jaar,4));zet('databeheer',t(n.databeheer_eur_jaar,2));
- meld('uit',true,'Netkosten van '+n.naam+' ingevuld (officiële tarieven '+D.nettarief_geldig[0].slice(0,4)+(f>1?', omgerekend naar incl. btw':'')+'): distributie '+t(n.distributie_eur_kwh*100,5)+' c€/kWh, capaciteitstarief '+t(n.capaciteit_eur_kw_jaar,2)+' €/kW/jaar, databeheer '+t(n.databeheer_eur_jaar,2)+' €/jaar. Klik op Opslaan.')}
+ meld('uit',true,'Netkosten van '+n.naam+' ingevuld (officiële tarieven '+D.nettarief_jaar+(f>1?', omgerekend naar incl. btw':'')+'): distributie '+t(n.distributie_eur_kwh*100,5)+' c€/kWh, capaciteitstarief '+t(n.capaciteit_eur_kw_jaar,2)+' €/kW/jaar, databeheer '+t(n.databeheer_eur_jaar,2)+' €/jaar. Klik op Opslaan.')}
 function vulHeffingen(alles){const w=D.waarden.tarief;if(w.land!=='BE')return;
  const f=($('v_bedragen').value==='incl')?(1+Number(String($('v_btw').value||'6').replace(',','.'))/100):1;
  const t=x=>komma(x*100*f,5).replace(/0+$/,'').replace(/,$/,'');const leeg=id=>!String(($('v_'+id)||{}).value||'').trim();
@@ -1254,6 +1363,10 @@ const start=location.hash.slice(1);actief=S[start]?start:(S.overzicht?'overzicht
 
 
 def pagina(csrf, cfg, cfgpad, db_pad, stijl_basis):
+    vandaag = _vandaag(cfg)
+    heffingen = _ng().heffingen_op(vandaag)
+    jaar = vandaag.year if _et().nettarieven(vandaag.year) else max(_ng().NETTARIEVEN)
+    netgebieden = {k: {"naam": _ng().NETGEBIEDEN[k]["naam"], **w} for k, w in _et().nettarieven(jaar).items()}
     data = {
         "csrf": csrf,
         "secties": schema(cfg),
@@ -1261,9 +1374,11 @@ def pagina(csrf, cfg, cfgpad, db_pad, stijl_basis):
         "overzicht": overzicht(cfg, cfgpad, db_pad),
         "fasen_meter": fasen_uit_meter(db_pad) if not ec.demo_actief(cfg) else None,
         "maandindex": maandindex_lijst(cfg, db_pad),
-        "voorbeeld_net": __import__("ems_kosten").VOORBEELD_NET,
-        "netgebieden": _ng().NETGEBIEDEN, "gemeenten": _ng().GEMEENTEN, "nettarief_geldig": [_ng().GELDIG_VAN, _ng().GELDIG_TOT],
-        "heffingen_be": _ng().HEFFINGEN_BE, "certificaten_vl": _ng().CERTIFICATEN_VL,
+        "voorbeeld_net": {**__import__("ems_kosten").VOORBEELD_NET,
+                          **{k: round(heffingen[k + "_eur_kwh"] * 100, 5) for k in ("energiebijdrage", "accijns")}},
+        "netgebieden": netgebieden, "gemeenten": _ng().GEMEENTEN, "nettarief_jaar": jaar,
+        "tariefblok": tariefblok(cfg),
+        "heffingen_be": heffingen, "certificaten_vl": _ng().CERTIFICATEN_VL,
         "fotos": __import__("ems_tablet").fotos(cfgpad),
     }
     # </ in JSON onschadelijk maken zodat niets het script-blok kan afsluiten

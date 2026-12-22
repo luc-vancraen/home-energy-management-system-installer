@@ -198,8 +198,12 @@ Je instellingen staan apart in `config/ems.ini` en `.env`; kopieer die mee als j
 ## Tarieven invullen
 
 Zet in `config/ems.ini` onder `[tarief]` je echte contractprijzen, anders zijn de
-kosten 0. Controleer de berekening tegen een factuur; tarieven veranderen
-(meestal op 1 januari): pas ze dan aan.
+kosten 0. Controleer de berekening tegen een factuur.
+
+Nieuwe nettarieven, heffingen en (bij EnergyVision, Eneco, Mega, Ebem en Ecopower) de bijdrage voor groenestroom en
+WKK zoekt het systeem zelf, elke ochtend met het dagrapport. Bevestigen doe je bij Instellingen > Contract en tarief.
+Een bevestigd tarief komt in een eigen sectie met de ingangsdatum, bv. `[tarief_20270101]` (altijd excl. btw); de
+dagen daarvoor blijven gerekend met de oude waarden. De energieprijs van je contract pas je altijd zelf aan.
 
 ## Verwijderen
 

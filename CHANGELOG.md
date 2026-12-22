@@ -1,5 +1,20 @@
 # Wijzigingen
 
+## 1.6.0 (22 december 2026)
+
+- **Nieuwe tarieven, elk jaar vanzelf gevonden.** Het systeem zoekt elke ochtend naar nieuwe nettarieven (Fluvius, voor
+  jouw netgebied), federale heffingen en de tariefkaart van je leverancier. Bij Instellingen, Contract en tarief zie je oud
+  en nieuw naast elkaar; er verandert niets tot je op **Toepassen** klikt. Het dashboard en het dagrapport melden het ook.
+- **Kosten met een ingangsdatum.** Een nieuw tarief geldt vanaf zijn eigen datum: vroegere dagen blijven gerekend met het
+  tarief van toen. De Fluvius-tarieven van **2027** zitten er al in (voor alle Vlaamse netgebieden).
+- **Correctie federale accijns.** De accijns op elektriciteit daalde op 1 augustus en op 1 november 2026 (de aparte
+  energiebijdrage verviel) en daalt verder op 1 januari 2027, 2028 en 2029. Vorige versies rekenden met het bedrag van begin
+  2026, dus iets te duur. Na bevestiging worden ook de dagen sinds 1 augustus 2026 juist herrekend.
+- **Leverancier kiezen uit een lijst.** Bij EnergyVision, Eneco, Mega, Ebem en Ecopower leest het systeem de bijdrage voor
+  groenestroom en WKK zelf van de tariefkaart. Bij de andere leveranciers krijg je rond nieuwjaar een herinnering met de link.
+- De energieprijs van je contract wordt nooit vanzelf aangepast. Uitzetten kan met "Zelf nieuwe tarieven zoeken en melden".
+- De installer zet er het pakket poppler-utils bij (om tariefkaarten te lezen); zonder dat pakket werkt al de rest gewoon.
+
 ## 1.5.2 (21 december 2026)
 
 - Instellingen, onderdeel Mail: uitleg voor een Apple-mailbox (@icloud.com of @me.com). Daar heb je een

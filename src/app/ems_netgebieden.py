@@ -7,11 +7,12 @@ Bronnen (opgehaald 18/11/2026):
     verplichtingen (normaal) + toeslagen. Nagekeken: Imewo = de waarden op echte facturen.
   - Gemeenten: Vlaamse Nutsregulator, "Aanwijzing netbeheerders" (beslissingen BESL-2026-74 t/m -81 van
     6 oktober 2026, geldig sinds 5 september 2026); 285 gemeenten, elk precies één keer.
-Nieuwe tarieven verschijnen meestal in november/december voor het volgende jaar: dan een nieuw blok toevoegen.
+Nieuwe tarieven verschijnen meestal in november/december voor het volgende jaar: dan een nieuw jaar toevoegen aan
+NETTARIEVEN. Installaties die dat nog niet hebben, lezen het nieuwe jaar zelf (ems_tarieven.haal_nettarieven).
 """
 
-GELDIG_VAN = "2026-01-01"
-GELDIG_TOT = "2026-12-31"
+from datetime import date
+
 BRON = "Fluvius-tarieflijsten 2026 (laagspanning, piekmeting) en Vlaamse Nutsregulator, aanwijzing netbeheerders 2026"
 
 # EUR excl. btw
@@ -324,10 +325,40 @@ GEMEENTEN = {
 
 
 
-# Federale heffingen op elektriciteit (België, gezinnen), EUR/kWh excl. btw, 2026. Gelijk voor heel België,
-# dus automatisch in te vullen. Nagekeken met echte facturen van 2026.
-HEFFINGEN_BE = {"energiebijdrage_eur_kwh": 0.0019261, "accijns_eur_kwh": 0.04748}
-HEFFINGEN_BRON = "Federale energiebijdrage en bijzondere accijns 2026 (gezinnen), zoals op de facturen"
+# 2027: Excelbestand "Distributienettarieven elektriciteit 2027" van de Vlaamse Nutsregulator (22/12/2026), digitale
+# meter, excl. btw; voor alle acht netgebieden nagekeken met de afzonderlijke tarieflijsten (PDF).
+NETGEBIEDEN_2027 = {
+    "antwerpen": {"distributie_eur_kwh": 0.0535892, "capaciteit_eur_kw_jaar": 53.865018, "databeheer_eur_jaar": 18.48},
+    "halle-vilvoorde": {"distributie_eur_kwh": 0.0556617, "capaciteit_eur_kw_jaar": 59.7704095, "databeheer_eur_jaar": 18.48},
+    "imewo": {"distributie_eur_kwh": 0.0554341, "capaciteit_eur_kw_jaar": 57.5618378, "databeheer_eur_jaar": 18.48},
+    "kempen": {"distributie_eur_kwh": 0.0646374, "capaciteit_eur_kw_jaar": 61.2445199, "databeheer_eur_jaar": 18.48},
+    "limburg": {"distributie_eur_kwh": 0.0589193, "capaciteit_eur_kw_jaar": 54.2063768, "databeheer_eur_jaar": 18.48},
+    "midden-vlaanderen": {"distributie_eur_kwh": 0.0567129, "capaciteit_eur_kw_jaar": 55.6810744, "databeheer_eur_jaar": 18.48},
+    "west": {"distributie_eur_kwh": 0.0680692, "capaciteit_eur_kw_jaar": 62.4539829, "databeheer_eur_jaar": 18.48},
+    "zenne-dijle": {"distributie_eur_kwh": 0.0585259, "capaciteit_eur_kw_jaar": 58.8595217, "databeheer_eur_jaar": 18.48},
+}
+NETTARIEVEN = {2026: NETGEBIEDEN, 2027: NETGEBIEDEN_2027}
+
+
+# Federale heffingen op elektriciteit (België, gezinnen zonder sociaal tarief), EUR/kWh excl. btw:
+# (ingangsdatum, energiebijdrage, bijzondere accijns). Bronnen: facturen van begin 2026; programmawet van 30 mei 2026
+# (energiebijdrage in de accijns opgenomen); wet van 25 oktober 2026 betreffende de energienorm, art. 2 en 6
+# (Belgisch Staatsblad 30 oktober 2026), met de stappen tot en met 2029.
+HEFFINGEN_PERIODEN = [
+    (date(2026, 1, 1), 0.0019261, 0.04748),
+    (date(2026, 8, 1), 0.0, 0.046),
+    (date(2026, 11, 1), 0.0, 0.0422),
+    (date(2027, 1, 1), 0.0, 0.0392),
+    (date(2028, 1, 1), 0.0, 0.0362),
+    (date(2029, 1, 1), 0.0, 0.0342),
+]
+HEFFINGEN_BRON = "federale accijns volgens de wet (30/05/2026 en 25/10/2026)"
+
+
+def heffingen_op(datum):
+    w = [p for p in HEFFINGEN_PERIODEN if p[0] <= datum] or HEFFINGEN_PERIODEN[:1]
+    return {"energiebijdrage_eur_kwh": w[-1][1], "accijns_eur_kwh": w[-1][2]}
+
 
 # Groenestroom- en WKK-certificaten (Vlaanderen): de leverancier rekent de verplichte quota zelf door, dus het
 # bedrag verschilt per leverancier. Dit is een gangbare waarde (tariefkaarten 2026) als vertrekpunt;

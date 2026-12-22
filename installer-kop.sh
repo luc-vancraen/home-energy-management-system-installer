@@ -29,7 +29,7 @@ if [ -z "${BASH_VERSION:-}" ]; then
 fi
 set -euo pipefail
 
-VERSIE="1.5.2"
+VERSIE="1.6.0"
 STANDAARD_DIR="$HOME/hems-systeem"
 ENERGYZERO="https://api.energyzero.nl/v1/energyprices"
 
@@ -42,6 +42,7 @@ BESTANDEN=(
     app/ems_instellingen.py
     app/ems_kosten.py
     app/ems_netgebieden.py
+    app/ems_tarieven.py
     app/ems_vragenlijst.py
     app/ems_tablet.py
     app/ems_meetstop.py
@@ -515,6 +516,14 @@ if [ "$GEEN_SERVICES" -eq 0 ]; then
 fi
 
 if [ "$GEEN_SERVICES" -eq 0 ]; then
+    # Optioneel: pdftotext leest de tariefkaart van de leverancier. Lukt dit niet, dan werkt de rest gewoon en
+    # vraagt het systeem rond nieuwjaar om de kaart zelf na te kijken.
+    if ! command -v pdftotext >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+        info "Hulpprogramma om tariefkaarten te lezen installeren (poppler-utils) ..."
+        sudo apt-get install -y poppler-utils >/dev/null 2>&1 \
+            || warn "poppler-utils niet geïnstalleerd: tariefkaarten worden niet automatisch gelezen."
+    fi
+
     info "Stap 5/7: systemd-services installeren ..."
 
     installeer_unit hems-systeem-meter.service <<EOF

@@ -29,6 +29,7 @@ import ems_common as ec
 import ems_instellingen as ei
 import ems_vragenlijst as ev
 import ems_kosten
+import ems_tarieven
 import ems_tablet
 
 CFG_PAD = None
@@ -349,6 +350,14 @@ def dag_pagina(datum):
                  f"Bijwerken: download <b>hems-systeem-install.sh</b> van de <a href='{ec.RELEASES_URL}' "
                  "target='_blank' rel='noopener'>laatste release</a> en start het opnieuw, zoals bij de installatie. "
                  "Je instellingen en metingen blijven bewaard.</p>")
+    if ems_tarieven.voorstellen(CFG, vandaag_lokaal := ec.utc_nu().astimezone(TZ).date()):
+        h.append("<p style='padding:8px;background:#e8f1fa;border:1px solid #0072B2;border-radius:6px'>"
+                 "<strong>Nieuwe tarieven gevonden.</strong> Bekijk oud en nieuw naast elkaar en bevestig ze bij "
+                 "<a href='/instellingen#tarief'>Instellingen, Contract en tarief</a>.</p>")
+    elif ems_tarieven.herinnering(CFG, vandaag_lokaal):
+        h.append("<p style='padding:8px;background:#e8f1fa;border:1px solid #0072B2;border-radius:6px'>"
+                 "<strong>Nieuw jaar, nieuwe tarieven.</strong> Kijk je tariefkaart na bij "
+                 "<a href='/instellingen#tarief'>Instellingen, Contract en tarief</a>.</p>")
     h.append(f"<p class='nav'><a href='/dag/{gister}'>&larr; {gister.strftime('%d/%m')}</a>"
              f"<a href='/'>vandaag</a>"
              f"<a href='/dag/{morgen}'>{morgen.strftime('%d/%m')} &rarr;</a>"
@@ -656,6 +665,13 @@ class Handler(BaseHTTPRequestHandler):
                 for nr, p in _DB_PADEN.items():        # de maandindex geldt voor beide meters
                     if nr != 1 and r.get("ok", True):
                         ei.maandindex_opslaan(data, p)
+                return self._json(r)
+            if pad in ("/instellingen/tarief-zoek", "/instellingen/tarief-toepassen", "/instellingen/tarief-negeer",
+                       "/instellingen/tarief-nagekeken"):
+                r = ei.tariefkeuze(pad.rsplit("-", 1)[1], data, CFG_PAD)
+                nieuw = ec.laad_config(CFG_PAD)
+                r.update(tariefblok=ei.tariefblok(nieuw), waarden_tarief=ei._tarief_waarden(nieuw),
+                         overzicht=ei.overzicht(nieuw, CFG_PAD, DB_PAD))
                 return self._json(r)
             if pad == "/instellingen/foto-weg":
                 return self._json(ems_tablet.verwijder_foto(CFG_PAD, str(data.get("soort", ""))))
