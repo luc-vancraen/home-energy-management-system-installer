@@ -1,5 +1,12 @@
 # Wijzigingen
 
+## 1.6.1 (22 december 2026)
+
+- **Contract met een ingangsdatum.** Verander je van contract of leverancier, vul dan bij Instellingen, Contract en tarief de
+  eerste dag van het nieuwe contract in (nieuw veld "Dit contract geldt sinds") en daaronder de nieuwe prijzen. De dagen
+  daarvoor blijven gerekend met je vorige contract. De datum mag tot een jaar in de toekomst liggen.
+- Verander je niet van contract, dan verandert er niets.
+
 ## 1.6.0 (22 december 2026)
 
 - **Nieuwe tarieven, elk jaar vanzelf gevonden.** Het systeem zoekt elke ochtend naar nieuwe nettarieven (Fluvius, voor

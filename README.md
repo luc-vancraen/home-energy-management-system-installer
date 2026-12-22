@@ -174,6 +174,7 @@ Staat je probleem er niet bij? Open een
 
 - **Nieuwe tarieven** (Fluvius, federale heffingen, en bij sommige leveranciers de groenestroom- en WKK-bijdrage) zoekt
   het systeem zelf. Je ziet oud en nieuw naast elkaar en bevestigt met één klik; de prijs van je contract pas je zelf aan.
+- **Nieuw contract?** Vul de ingangsdatum in bij Instellingen > Contract en tarief: vroegere dagen houden hun oude prijs.
 - Brussel, Wallonië en Nederland: de netkosten vul je zelf in vanaf je factuur.
 - Het programma is Nederlandstalig.
 - Vragen of fouten: open een [issue](https://github.com/luc-vancraen/home-energy-management-system-installer/issues).

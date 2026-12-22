@@ -80,7 +80,7 @@ databeheer_eur_jaar = 0
 vast_eur_jaar = 0
 btw_procent = 6
 # Bevestigde nieuwe tarieven komen in een eigen sectie met de ingangsdatum, bv. [tarief_20270101], altijd excl. btw.
-# De waarden hierboven blijven gelden voor de dagen daarvoor.
+# De waarden hierboven blijven gelden voor de dagen daarvoor. Een later contract staat net zo in bv. [contract_20270301].
 
 [tariefcontrole]
 # Elke ochtend nieuwe nettarieven, heffingen en de tariefkaart van je leverancier zoeken (enkel melden: je bevestigt zelf)

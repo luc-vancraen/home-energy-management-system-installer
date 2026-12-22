@@ -205,6 +205,9 @@ WKK zoekt het systeem zelf, elke ochtend met het dagrapport. Bevestigen doe je b
 Een bevestigd tarief komt in een eigen sectie met de ingangsdatum, bv. `[tarief_20270101]` (altijd excl. btw); de
 dagen daarvoor blijven gerekend met de oude waarden. De energieprijs van je contract pas je altijd zelf aan.
 
+Een nieuw contract vul je in met zijn ingangsdatum ("Dit contract geldt sinds"). Het komt dan in een eigen sectie, bv.
+`[contract_20270301]` (bedragen altijd excl. btw); `[tarief]` blijft het contract van daarvoor.
+
 ## Verwijderen
 
 ```bash

@@ -171,6 +171,56 @@ def test_kaart_voorstel_en_herinnering():
     assert et.herinnering(ec.laad_config(p), date(2027, 12, 20))["jaar"] == 2028
 
 
+def test_contract_met_ingangsdatum():
+    echt = ei._vandaag
+    ei._vandaag = lambda cfg: D22
+    try:
+        for incl in (False, True):
+            f = 1.06 if incl else 1
+            p = maak(incl=incl, soort="blok", blok_kwh_jaar=1000, blok_eur_kwh=0.09 * f, vast_eur_jaar=50.0 * f,
+                     leverancier_id="mega", injectie_soort="vast", injectie_eur_kwh=0.035)
+            c = ec.laad_config(p)
+            jul, nov, dec = date(2026, 7, 1), date(2026, 11, 30), date(2026, 12, 1)
+            voor = {d: ek.contract(c, d) for d in (jul, nov)}
+            w = ei._tarief_waarden(c)
+            assert w["contract_vanaf"] == ""
+            w.update(contract_vanaf="1/12/2026", soort="enkel", dag=f"{16 * f:.4f}", vast=f"{70 * f:.4f}",
+                     inj_soort="formule", inj_factor="0,6", inj_toeslag="-15", inj_min="1", leverancier="Vast 5 jaar")
+            assert ei.opslaan("tarief", w, c, p, p + ".db")["ok"]
+            for bedragen in (None, "incl", "excl"):               # opnieuw opslaan, en wisselen van notatie
+                c = ec.laad_config(p)
+                for d, x in voor.items():
+                    n = ek.contract(c, d)
+                    for k in ("soort", "blok_prijs", "vast_jaar", "inj_soort", "inj_vast", "net_kwh"):
+                        assert n[k] == x[k] or abs(n[k] - x[k]) < 2e-4, (incl, bedragen, d, k, n[k], x[k])
+                n = ek.contract(c, dec)
+                assert n["soort"] == "enkel" and abs(n["dag"] - 0.16) < 1e-6 and n["inj_soort"] == "formule"
+                assert abs(n["vast_jaar"] - 87.85) < 2e-4 and n["inj_min"] == 0.01
+                w = ei._tarief_waarden(c)
+                assert w["contract_vanaf"] == "01/12/2026" and w["leverancier"] == "Vast 5 jaar"
+                if bedragen and bedragen != w["bedragen"]:
+                    g = 1.06 if bedragen == "incl" else 1 / 1.06
+                    for k in ("dag", "nacht", "vast", "blok_prijs", "toeslag", *ei._NET_VELDEN):
+                        if w[k]:
+                            w[k] = f"{float(w[k].replace(',', '.')) * g:.6f}"
+                    w["bedragen"] = bedragen
+                assert ei.opslaan("tarief", w, c, p, p + ".db")["ok"]
+            c = ec.laad_config(p)
+            w = ei._tarief_waarden(c)
+            for fout in ("", "31/02/2027", "01/11/2026", "01/01/2030", "morgen"):
+                try:
+                    r = ei.opslaan("tarief", {**w, "contract_vanaf": fout}, c, p, p + ".db")
+                    assert not r["ok"], fout
+                except ei.Fout:
+                    pass
+            assert ei.opslaan("tarief", {**w, "contract_vanaf": "01/03/2027", "dag": "20"}, c, p, p + ".db")["ok"]
+            c = ec.laad_config(p)
+            assert abs(ek.contract(c, date(2027, 2, 28))["dag"] - 0.16) < 1e-6
+            assert ek.contract(c, date(2027, 3, 1))["dag"] > 0.18
+    finally:
+        ei._vandaag = echt
+
+
 def test_later_jaar_uit_bestand():
     import json
     os.makedirs(et._DATA, exist_ok=True)

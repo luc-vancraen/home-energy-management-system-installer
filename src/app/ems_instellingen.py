@@ -13,7 +13,7 @@ import re
 import sys
 import smtplib
 import urllib.error
-from datetime import timedelta
+from datetime import date, timedelta
 
 import ems_common as ec
 
@@ -127,6 +127,10 @@ def schema(cfg):
                       "en de tariefkaart van je leverancier. Je ziet eerst oud en nieuw naast elkaar; er verandert "
                       "niets tot jij het bevestigt."},
              {"id": "k_energie", "type": "kop", "label": "1. Energie (van je leverancier)"},
+             {"id": "contract_vanaf", "type": "tekst", "label": "Dit contract geldt sinds", "plaats": "dd/mm/jjjj",
+              "hulp": "Nieuw contract? Vul hier de eerste dag van het nieuwe contract in en daaronder de nieuwe prijzen. "
+                      "De dagen daarvoor blijven gerekend met je vorige contract. Wil je enkel het huidige contract "
+                      "verbeteren, laat de datum dan staan. Leeg = je eerste contract."},
              {"id": "soort", "type": "keuze", "label": "Soort contract",
               "opties": [["enkel", "Vaste prijs, één tarief"],
                          ["dagnacht", "Vaste prijs, dag en nacht (tweevoudig)"],
@@ -454,6 +458,8 @@ def _net_waarden(cfg):
 
 def _tarief_waarden(cfg):
     import ems_kosten
+    vanaf = _et().contract_vanaf(cfg, _vandaag(cfg))
+    cfg = _et().met_contract(cfg, _vandaag(cfg))
     c = ems_kosten.contract(cfg)
     rauw = lambda k, d=0.0: ec.cfg_float(cfg, "tarief", k, d)
     cent = lambda k, d=0.0: _getal_tekst(rauw(k, d) * 100) if rauw(k, d) else ""
@@ -466,6 +472,7 @@ def _tarief_waarden(cfg):
     return {
         "leverancier": ec.cfg_str(cfg, "tarief", "leverancier"), "leverancier_id": _et().leverancier(cfg),
         "automatisch": ec.cfg_bool(cfg, "tariefcontrole", "automatisch", True), "soort": c["soort"],
+        "contract_vanaf": f"{vanaf:%d/%m/%Y}" if vanaf else "",
         "bedragen": "incl" if c["incl"] else "excl",
         "dag": cent("dag_eur_kwh"), "nacht": cent("nacht_eur_kwh"),
         "dag_start": str(c["dag_start"]), "dag_einde": str(c["dag_einde"]), "weekend": c["weekend_nacht"],
@@ -551,6 +558,7 @@ def overzicht(cfg, cfgpad, db_pad):
 
     w = waarden(cfg, cfgpad)
     import ems_kosten
+    cfg = _et().met_contract(cfg, _vandaag(cfg))
     c = ems_kosten.contract(cfg)
     namen = {"enkel": "vaste prijs", "dagnacht": "dag/nacht", "variabel": "variabel", "dynamisch": "dynamisch",
              "blok": f"blok {_getal_tekst(c['blok_kwh'])} kWh + variabel"}
@@ -635,6 +643,44 @@ def _keuze(w, sleutel, toegelaten, naam):
 
 def _eur(x):
     return f"{x:.7f}".rstrip("0").rstrip(".") or "0"
+
+
+def _contractdatum(tekst, cfg):
+    """De ingangsdatum van de pagina: None = het eerste contract (in [tarief])."""
+    vandaag, huidig = _vandaag(cfg), _et().contract_vanaf(cfg, _vandaag(cfg))
+    tekst = str(tekst or "").strip()
+    if not tekst:
+        if huidig:
+            raise Fout(f"Vul in sinds wanneer het contract geldt. Je huidige contract geldt sinds {huidig:%d/%m/%Y}.")
+        return None
+    m = re.fullmatch(r"(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", tekst)
+    try:
+        d = date(int(m.group(3)), int(m.group(2)), int(m.group(1)))
+    except (AttributeError, ValueError):
+        raise Fout("De ingangsdatum van het contract is geen geldige datum (bv. 01/12/2026).") from None
+    if huidig and d < huidig:
+        raise Fout(f"Een nieuw contract kan niet ingaan vóór je huidige contract ({huidig:%d/%m/%Y}).")
+    if d.year < 2000 or d > vandaag + timedelta(days=366):
+        raise Fout("De ingangsdatum van het contract mag hoogstens een jaar in de toekomst liggen.")
+    return d
+
+
+def _bewaar_contract(z, cfg, btw_f, vanaf):
+    """Geldt het contract op de pagina sinds een ingangsdatum, bewaar het dan in zijn eigen sectie (excl. btw) en laat
+    vroegere contracten staan, zodat de kosten van vroegere dagen niet veranderen."""
+    if not vanaf:
+        return
+    et = _et()
+    for k in et.CONTRACT:
+        if ("tarief", k) not in z:
+            continue
+        x = z.pop(("tarief", k))
+        z[(et.contract_sectie(vanaf), k)] = _eur(float(x) / btw_f) if k in et._CONTRACT_BTW else x
+    oud_f = et._deel(cfg)
+    if abs(oud_f - btw_f) > 1e-9:              # [tarief] staat in de notatie van 'bedragen': mee omrekenen
+        for k in et._CONTRACT_BTW:
+            if ec.cfg_str(cfg, "tarief", k):
+                z[("tarief", k)] = _eur(ec.cfg_float(cfg, "tarief", k, 0.0) / oud_f * btw_f)
 
 
 def _bewaar_per_periode(z, cfg, btw_f, netgebied):
@@ -825,6 +871,10 @@ def _opslaan(sectie, w, cfg, cfgpad, db_pad):
         z[("tarief", "databeheer_eur_jaar")] = _eur(opt("databeheer", 0, 1000, "Databeheer"))
         z[("tarief", "vast_eur_jaar")] = _eur(opt("vast", 0, 5000, "Vaste vergoeding"))
         _bewaar_per_periode(z, cfg, btw_f, netgebied)
+        vanaf = _contractdatum(w.get("contract_vanaf"), cfg)
+        _bewaar_contract(z, cfg, btw_f, vanaf)
+        if vanaf and vanaf > _vandaag(cfg):
+            bericht += (f" Het nieuwe contract gaat in op {vanaf:%d/%m/%Y}; tot dan toont deze pagina je huidige contract.")
         ec.zet_config(cfgpad, z)
         nieuw = ec.laad_config(cfgpad)
         c = ems_kosten.contract(nieuw)

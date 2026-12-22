@@ -47,8 +47,10 @@ SOORTEN = ("enkel", "dagnacht", "variabel", "dynamisch", "blok")
 # ---------- contract uit de config ----------
 
 def contract(cfg, datum=None):
-    """Het contract; netkosten en heffingen zoals ze op `datum` gelden (standaard vandaag)."""
-    net = ems_tarieven.geldig(cfg, datum or ec.utc_nu().astimezone(ec.tijdzone(cfg)).date())
+    """Het contract, de netkosten en de heffingen zoals ze op `datum` gelden (standaard vandaag)."""
+    datum = datum or ec.utc_nu().astimezone(ec.tijdzone(cfg)).date()
+    net = ems_tarieven.geldig(cfg, datum)
+    cfg = ems_tarieven.met_contract(cfg, datum)
     f = lambda k, d=0.0: ec.cfg_float(cfg, "tarief", k, d)
     dag = f("dag_eur_kwh")
     nacht = f("nacht_eur_kwh", dag)

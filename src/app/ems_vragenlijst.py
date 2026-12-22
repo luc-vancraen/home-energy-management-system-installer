@@ -419,6 +419,7 @@ def _bekend(cfg, db_pad):
             rij.append(f"Netbeheerder: {ng.NETGEBIEDEN.get(f('tarief', 'netgebied'), {}).get('naam', f('tarief', 'netgebied'))}")
         except Exception:
             pass
+    cfg = __import__("ems_tarieven").met_contract(cfg, ec.utc_nu().astimezone(ec.tijdzone(cfg)).date())
     soort = f("tarief", "soort")
     if soort:
         et = __import__("ems_tarieven")
@@ -461,6 +462,8 @@ def _contract_details(cfg):
     """De bedragen van het contract zoals ingevuld op de pagina Instellingen (geen geheimen)."""
     et = __import__("ems_tarieven")
     geldig = et.geldig(cfg, ec.utc_nu().astimezone(ec.tijdzone(cfg)).date()) if et.periodes(cfg) else {}
+
+    cfg = et.met_contract(cfg, ec.utc_nu().astimezone(ec.tijdzone(cfg)).date())
 
     def g(k):
         if k in geldig:                        # er is een nieuwer tarief bevestigd: toon wat vandaag geldt

@@ -22,6 +22,7 @@ import sys
 import tempfile
 import urllib.parse
 import urllib.request
+import copy
 import xml.etree.ElementTree as ET
 import zipfile
 from datetime import date, timedelta
@@ -101,6 +102,59 @@ def _op(basiswaarden, lijst, datum):
 def geldig(cfg, datum):
     """Netkosten en heffingen (EUR excl. btw) die op deze dag gelden."""
     return _op(basis(cfg), periodes(cfg), datum)
+
+
+# ---------- contract met ingangsdatum ----------
+# [tarief] = het contract tot de eerste wissel; daarna een sectie [contract_JJJJMMDD] per nieuw contract, met dezelfde
+# sleutels. Bedragen daarin zijn altijd excl. btw (teruglevering: zonder btw), wat er ook bij 'bedragen' staat.
+_CONTRACT_BTW = ("dag_eur_kwh", "nacht_eur_kwh", "formule_toeslag_eur_mwh", "blok_eur_kwh", "vast_eur_jaar")
+CONTRACT = _CONTRACT_BTW + (
+    "soort", "leverancier", "dag_start_uur", "dag_einde_uur", "weekend_als_nacht", "formule_factor", "blok_kwh_jaar",
+    "blok_verdeling", "blok_doorschuiven", "injectie_soort", "injectie_eur_kwh", "injectie_factor",
+    "injectie_toeslag_eur_mwh", "injectie_min_eur_kwh")
+_CONTRACT_RE = re.compile(r"^contract_(\d{4})(\d{2})(\d{2})$")
+
+
+def contract_sectie(datum):
+    return f"contract_{datum:%Y%m%d}"
+
+
+def contractdata(cfg):
+    """Ingangsdatums van de contracten na het eerste, oudste eerst."""
+    uit = []
+    for s in cfg.sections():
+        m = _CONTRACT_RE.match(s)
+        if m:
+            try:
+                uit.append(date(*map(int, m.groups())))
+            except ValueError:
+                pass
+    return sorted(uit)
+
+
+def contract_vanaf(cfg, datum):
+    """Ingangsdatum van het contract dat op deze dag geldt; None = het eerste contract, in [tarief]."""
+    return max((d for d in contractdata(cfg) if d <= datum), default=None)
+
+
+def met_contract(cfg, datum):
+    """De configuratie met in [tarief] het contract dat op deze dag geldt, genoteerd zoals 'bedragen' zegt."""
+    geldige = [d for d in contractdata(cfg) if d <= datum]
+    if not geldige:
+        return cfg
+    uit, deel = copy.deepcopy(cfg), _deel(cfg)
+    for d in geldige:
+        s = contract_sectie(d)
+        for k in CONTRACT:
+            if not cfg.has_option(s, k):
+                continue
+            if k in _CONTRACT_BTW:
+                x = ec.cfg_float(cfg, s, k, None)
+                if x is not None:
+                    uit.set("tarief", k, repr(x * deel))
+            else:
+                uit.set("tarief", k, ec.cfg_str(cfg, s, k))
+    return uit
 
 
 # ---------- gekende officiële tarieven ----------
