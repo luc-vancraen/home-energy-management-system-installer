@@ -29,7 +29,7 @@ if [ -z "${BASH_VERSION:-}" ]; then
 fi
 set -euo pipefail
 
-VERSIE="1.6.1"
+VERSIE="1.6.2"
 STANDAARD_DIR="$HOME/hems-systeem"
 ENERGYZERO="https://api.energyzero.nl/v1/energyprices"
 
@@ -538,6 +538,8 @@ User=$USER
 ExecStart=$PYTHON_BIN $DEST/app/ems_meterd.py --config $CONFIG
 Restart=always
 RestartSec=5
+WatchdogSec=300
+NotifyAccess=main
 
 [Install]
 WantedBy=multi-user.target

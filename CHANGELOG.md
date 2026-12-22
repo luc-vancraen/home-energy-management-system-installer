@@ -1,5 +1,14 @@
 # Wijzigingen
 
+## 1.6.2 (23 december 2026)
+
+- **Een vastgelopen meting herstelt zichzelf.** Antwoordt de meter heel traag, dan breekt het systeem de meting na 15
+  seconden af en probeert het opnieuw. Voordien kon het meten dan stilvallen zonder melding; nu vertrekt ook in dat geval
+  de mail "geen metingen" (als mail aanstaat).
+- Valt het meetprogramma om een andere reden stil, dan wordt het na 5 minuten vanzelf herstart (met een tweede meter: na
+  hoogstens 7 minuten).
+- Je hoeft niets in te stellen.
+
 ## 1.6.1 (22 december 2026)
 
 - **Contract met een ingangsdatum.** Verander je van contract of leverancier, vul dan bij Instellingen, Contract en tarief de

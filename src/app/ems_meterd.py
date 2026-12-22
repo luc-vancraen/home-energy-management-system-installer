@@ -8,9 +8,12 @@ gesimuleerde metingen, bv. om het dashboard te bekijken zonder meter.
 Dit programma leest alleen; het schrijft nooit naar een toestel.
 """
 import argparse
+import http.client
 import json
+import os
 import random
 import signal
+import socket
 import sys
 import threading
 import time
@@ -21,6 +24,9 @@ import ems_common as ec
 import ems_meetstop
 
 _stop = False
+MAX_METING_S = 15       # een meting mag in totaal zo lang duren, ook als de meter traag blijft antwoorden
+MAX_STIL_S = 120        # zo lang mag de draad van meter 2 stil zijn voor systemd geen teken van leven meer krijgt
+_hart = {}              # meternummer -> tijdstip (monotonic) waarop zijn meetlus het laatst iets deed
 
 
 def _sig(signum, frame):
@@ -28,9 +34,63 @@ def _sig(signum, frame):
     _stop = True
 
 
-def lees_meter(url, timeout=5):
+def meld_leven():
+    """Teken van leven aan systemd (WatchdogSec in de service). Blijft het uit, dan herstart systemd dit programma.
+    Zonder systemd doet dit niets; het geeft nooit een fout."""
+    adres = os.environ.get("NOTIFY_SOCKET")
+    if not adres:
+        return
+    if adres.startswith("@"):
+        adres = "\0" + adres[1:]
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM | socket.SOCK_NONBLOCK) as s:
+            s.sendto(b"WATCHDOG=1", adres)
+    except OSError:
+        pass
+
+
+def lees_meter(url, timeout=5, max_s=None):
+    """Lees de meter. `timeout` geldt per stap; `max_s` (standaard MAX_METING_S) voor de hele meting, want een meter die
+    telkens net op tijd een stukje stuurt, zou de meetlus anders eindeloos ophouden."""
+    max_s = MAX_METING_S if max_s is None else max_s
+    verlopen = threading.Event()
+    sockets = []
+
+    class Verbinding(http.client.HTTPConnection):
+        def connect(self):
+            super().connect()
+            sockets.append(self.sock)
+            if verlopen.is_set():
+                breek_af()
+
+    class Http(urllib.request.HTTPHandler):
+        def http_open(self, verzoek):
+            return self.do_open(Verbinding, verzoek)
+
+    def breek_af():
+        verlopen.set()
+        for s in list(sockets):
+            try:
+                s.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    klok = threading.Timer(max_s, breek_af)
+    klok.daemon = True
+    klok.start()
+    try:
+        return _lees_meter(urllib.request.build_opener(Http), url, timeout)
+    except Exception as e:
+        if verlopen.is_set():
+            raise TimeoutError(f"de meter antwoordt te traag (meer dan {max_s:g} s), meting afgebroken") from e
+        raise
+    finally:
+        klok.cancel()
+
+
+def _lees_meter(opener, url, timeout):
     verzoek = urllib.request.Request(url, headers={"User-Agent": "hems-meting/1.0"})
-    with urllib.request.urlopen(verzoek, timeout=timeout) as r:
+    with opener.open(verzoek, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 
 
@@ -184,15 +244,22 @@ def main():
     # databank. Wordt de tweede meter aan- of uitgezet op de pagina Instellingen, dan volgt dat zonder herstart.
     m2 = None
     lus1 = Meetlus(1, args)
+
+    def leven():
+        # Hangt de draad van meter 2, dan ook geen teken van leven: enkel een herstart helpt dan.
+        if m2 is None or not m2.is_alive() or time.monotonic() - _hart.get(2, 0) < MAX_STIL_S:
+            meld_leven()
     while not _stop:
+        leven()
         lus1.stap()
         aan = ec.meter2_aan(lus1.basis)
         if aan and (m2 is None or not m2.is_alive()):
             stop2 = lambda: _stop or not ec.meter2_aan(lus1.basis)          # noqa: E731
             # de meetlus (en dus de databankverbinding) wordt in de eigen draad gemaakt: SQLite vereist dat
             m2 = threading.Thread(target=lambda: Meetlus(2, args).draai(stop2), name="meter2", daemon=True)
+            _hart[2] = time.monotonic()
             m2.start()
-        lus1.wacht()
+        lus1.wacht(leven)
     lus1.sluit()
     if m2 is not None:
         m2.join(timeout=15)
@@ -275,7 +342,7 @@ class Meetlus:
 
     def stap(self):
         """Eén meting (of wachten op een meter-url)."""
-        self.t0 = time.monotonic()
+        self.t0 = _hart[self.nr] = time.monotonic()
         self._herlees()
         if not self.demo and not self.url:
             if not self.wacht_gemeld:
@@ -308,10 +375,17 @@ class Meetlus:
         if self.meetstop:
             self.meetstop.verstuur()
 
-    def wacht(self):
-        wacht = self.interval - (time.monotonic() - self.t0)
-        if wacht > 0:
-            time.sleep(min(wacht, self.interval))
+    def wacht(self, tussendoor=None):
+        """Wacht tot de volgende meting, in korte stukken: zo blijft het teken van leven komen bij een lang interval."""
+        einde = time.monotonic() + min(self.interval, self.interval - (time.monotonic() - self.t0))
+        while not _stop:
+            rest = einde - time.monotonic()
+            if rest <= 0:
+                return
+            time.sleep(min(rest, 5))
+            _hart[self.nr] = time.monotonic()
+            if tussendoor:
+                tussendoor()
 
     def sluit(self):
         if self.db is not None:
